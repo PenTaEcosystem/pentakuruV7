@@ -115,7 +115,31 @@ pub fn parse_due_time(raw: &str) -> Option<(Option<String>, u32)> {
     None
 }
 
+/// Card accent colours: todo amber, doing blue, done green; due cards turn red.
+pub fn status_color(status: &str) -> egui::Color32 {
+    match status {
+        "doing" => egui::Color32::from_rgb(100, 160, 255),
+        "done" => egui::Color32::from_rgb(100, 220, 175),
+        _ => egui::Color32::from_rgb(240, 180, 80),
+    }
+}
+pub const DUE_COLOR: egui::Color32 = egui::Color32::from_rgb(240, 90, 90);
+
 impl Card {
+    /// Unfinished card whose deadline (`due_at`) has arrived.
+    pub fn is_due(&self, today: &str, now_mins: u32) -> bool {
+        if self.archived || self.is_completed_today(today) {
+            return false;
+        }
+        match parse_due_time(&self.due_at) {
+            Some((Some(date), mins)) => {
+                date.as_str() < today || (date == today && mins <= now_mins)
+            }
+            Some((None, mins)) => mins <= now_mins,
+            None => false,
+        }
+    }
+
     pub fn is_completed_today(&self, today: &str) -> bool {
         self.status == "done"
             || (self.schedule != ScheduleKind::None && self.last_completed_date == today)
@@ -1258,28 +1282,33 @@ impl PentaKuru {
             {
                 self.workspace.new_card_open = !self.workspace.new_card_open;
             }
-            if theme::mini_icon(
+            let ai_button = theme::mini_icon(
                 ui,
                 theme::Glyph::Spark,
-                "Lệnh @note: AI viết ghi chú & tạo danh sách công việc",
+                "AI: tạo việc hoặc thống kê",
                 true,
                 self.workspace.ai_note_bar_open,
-            )
-            .clicked()
-            {
-                self.workspace.ai_note_bar_open = !self.workspace.ai_note_bar_open;
-            }
-            if theme::mini_icon(
-                ui,
-                theme::Glyph::Chart,
-                "AI thống kê các việc người dùng làm",
-                !busy,
-                false,
-            )
-            .clicked()
-            {
-                self.trigger_ai_work_stats(ui.ctx());
-            }
+            );
+            egui::Popup::menu(&ai_button).show(|ui| {
+                if ui
+                    .button(if self.workspace.ai_note_bar_open {
+                        "Ẩn ô nhờ AI"
+                    } else {
+                        "Nhờ AI tạo việc / đặt lịch"
+                    })
+                    .clicked()
+                {
+                    self.workspace.ai_note_bar_open = !self.workspace.ai_note_bar_open;
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("AI thống kê công việc"))
+                    .clicked()
+                {
+                    self.trigger_ai_work_stats(ui.ctx());
+                    ui.close();
+                }
+            });
             if theme::mini_icon(
                 ui,
                 theme::Glyph::Archive,
@@ -1386,6 +1415,14 @@ impl PentaKuru {
 
         let cards = self.workspace.board.cards.clone();
         let mut operation = None;
+        let (today, now_mins, _, _) = crate::system::local_clock_now();
+        let time = ui.input(|i| i.time);
+        // Soft 1.6 s blink for cards that reached their deadline.
+        let pulse = (0.5 + 0.5 * (time * std::f64::consts::TAU / 1.6).sin()) as f32;
+        if cards.iter().any(|c| c.is_due(&today, now_mins)) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(60));
+        }
 
         // Gom tất cả các công việc nằm gọn trong 1 Section tối ưu duy nhất
         egui::Frame::new()
@@ -1453,10 +1490,10 @@ impl PentaKuru {
                         |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                egui::RichText::new(format!("{} · {}", label, group_cards.len()))
+                                egui::RichText::new(format!("● {} · {}", label, group_cards.len()))
                                     .size(11.5)
                                     .strong()
-                                    .color(theme::MUTED),
+                                    .color(status_color(status)),
                             );
                             if group_cards.is_empty() {
                                 ui.label(
@@ -1466,12 +1503,30 @@ impl PentaKuru {
                                 );
                             }
                             for card in group_cards {
+                                let due = card.is_due(&today, now_mins);
+                                let accent = if due {
+                                    DUE_COLOR.gamma_multiply(0.35 + 0.65 * pulse)
+                                } else {
+                                    status_color(&card.status)
+                                };
                                 ui.push_id(&card.id, |ui| {
-                                    egui::Frame::new()
-                                        .fill(theme::SIDEBAR)
-                                        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                                    let framed = egui::Frame::new()
+                                        .fill(if due {
+                                            DUE_COLOR.gamma_multiply(0.06 + 0.06 * pulse)
+                                        } else {
+                                            theme::SIDEBAR
+                                        })
+                                        .stroke(egui::Stroke::new(
+                                            if due { 1.5 } else { 1.0 },
+                                            if due { accent } else { theme::BORDER },
+                                        ))
                                         .corner_radius(6)
-                                        .inner_margin(6)
+                                        .inner_margin(egui::Margin {
+                                            left: 10,
+                                            right: 6,
+                                            top: 6,
+                                            bottom: 6,
+                                        })
                                         .show(ui, |ui| {
                                             ui.set_width(ui.available_width());
                                             ui.dnd_drag_source(
@@ -1506,11 +1561,13 @@ impl PentaKuru {
                                                             egui::Label::new(
                                                                 egui::RichText::new(badge)
                                                                     .size(10.0)
-                                                                    .color(
+                                                                    .color(if due {
+                                                                        DUE_COLOR
+                                                                    } else {
                                                                         egui::Color32::from_rgb(
                                                                             100, 220, 175,
-                                                                        ),
-                                                                    ),
+                                                                        )
+                                                                    }),
                                                             )
                                                             .wrap(),
                                                         );
@@ -1608,6 +1665,20 @@ impl PentaKuru {
                                                 }
                                             });
                                         });
+                                    let rect = framed.response.rect;
+                                    ui.painter().rect_filled(
+                                        egui::Rect::from_min_size(
+                                            rect.min + egui::vec2(2.0, 5.0),
+                                            egui::vec2(3.0, (rect.height() - 10.0).max(4.0)),
+                                        ),
+                                        2,
+                                        accent,
+                                    );
+                                    if due {
+                                        framed.response.on_hover_text(
+                                            "Đã tới hạn · kéo sang Hoàn tất khi xong",
+                                        );
+                                    }
                                 });
                             }
                         },
@@ -1851,6 +1922,27 @@ mod tests {
         assert_eq!(board.cards[0].status, "todo");
         std::fs::remove_file(root.join(".kanban.json")).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn card_is_due_once_deadline_passes_until_done() {
+        let mut card = Card {
+            status: "todo".into(),
+            due_at: "17:00".into(),
+            ..Default::default()
+        };
+        assert!(!card.is_due("2026-12-03", 16 * 60 + 59));
+        assert!(card.is_due("2026-12-03", 17 * 60));
+        card.due_at = "2026-12-01 09:00".into();
+        assert!(
+            card.is_due("2026-12-03", 8 * 60),
+            "overdue from an earlier day"
+        );
+        card.due_at = "2026-12-05 09:00".into();
+        assert!(!card.is_due("2026-12-03", 23 * 60));
+        card.due_at = "17:00".into();
+        card.status = "done".into();
+        assert!(!card.is_due("2026-12-03", 18 * 60));
     }
 
     #[test]

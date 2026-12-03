@@ -543,6 +543,12 @@ impl PentaKuru {
                         note: note.into(),
                         status: status.into(),
                         archived: false,
+                        // The first card is past its deadline to show the due highlight.
+                        due_at: if i == 0 {
+                            "00:00".into()
+                        } else {
+                            String::new()
+                        },
                         ..Default::default()
                     })
                     .collect();
