@@ -150,10 +150,18 @@ pub fn apply_window_dark_and_transparency(title: &str) {
     platform::apply_window_dark_and_transparency(title);
 }
 
-/// Removes the Windows 11 frosted backdrop and border from a transparent window.
+/// Applies dark/alpha styling and removes Windows 11 DWM shadow/glass chrome from borderless windows.
+pub fn apply_borderless_transparent(title: &str) {
+    #[cfg(windows)]
+    platform::apply_borderless_transparent(title);
+    #[cfg(not(windows))]
+    let _ = title;
+}
+
+/// Disables Windows 11 DWM non-client drop shadow and 1px glass frame on borderless transparent windows.
 #[cfg(windows)]
-pub fn clear_window_backdrop(hwnd: windows_sys::Win32::Foundation::HWND) {
-    platform::clear_backdrop(hwnd);
+pub fn disable_borderless_shadow(hwnd: windows_sys::Win32::Foundation::HWND) {
+    platform::disable_borderless_shadow(hwnd);
 }
 
 /// Marks a floating overlay viewport as a tool window so it stays hidden from the taskbar and Alt+Tab.
@@ -334,15 +342,16 @@ mod platform {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongPtrW,
-        GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SW_HIDE, SW_SHOW,
+        CallWindowProcW, DefWindowProcW, EnumWindows, GWL_EXSTYLE, GWLP_WNDPROC,
+        GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect,
+        GetWindowThreadProcessId, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOW,
         SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        WDA_EXCLUDEFROMCAPTURE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT,
+        WDA_EXCLUDEFROMCAPTURE, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCPAINT, WNDPROC,
+        WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
     use windows_sys::Win32::{
-        Foundation::{FILETIME, SYSTEMTIME},
+        Foundation::{FILETIME, HWND, LPARAM, LRESULT, SYSTEMTIME, WPARAM},
         System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
         UI::{
             Controls::Dialogs::{
@@ -470,9 +479,68 @@ mod platform {
         }
     }
 
-    pub fn apply_to_hwnd(hwnd: windows_sys::Win32::Foundation::HWND) {
-        use std::collections::HashSet;
-        use std::sync::Mutex;
+    static APPLIED_HWNDS: std::sync::Mutex<Option<std::collections::HashSet<isize>>> =
+        std::sync::Mutex::new(None);
+    static ORIG_WNDPROCS: std::sync::Mutex<Option<std::collections::HashMap<isize, isize>>> =
+        std::sync::Mutex::new(None);
+
+    unsafe extern "system" fn borderless_wndproc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let prev_proc = || -> Option<isize> {
+            ORIG_WNDPROCS
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().and_then(|m| m.get(&(hwnd as isize)).copied()))
+        };
+        let call_prev = |proc_opt: Option<isize>, lp: LPARAM| -> LRESULT {
+            if let Some(addr) = proc_opt
+                && addr != 0
+            {
+                // SAFETY: `addr` is the original window procedure saved by SetWindowLongPtrW(GWLP_WNDPROC).
+                let f: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                    unsafe { std::mem::transmute(addr) };
+                let proc_fn: WNDPROC = Some(f);
+                unsafe { CallWindowProcW(proc_fn, hwnd, msg, wparam, lp) }
+            } else {
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lp) }
+            }
+        };
+
+        match msg {
+            WM_NCCALCSIZE => {
+                // Keep 0px non-client area when not maximized, overriding winit's +1px top/bottom
+                // shadow hack that causes Windows 11 DWM glass/drop shadow around transparent frames.
+                if wparam != 0 && unsafe { IsZoomed(hwnd) } == 0 {
+                    return 0;
+                }
+                call_prev(prev_proc(), lparam)
+            }
+            WM_NCPAINT => 0,
+            WM_NCACTIVATE => {
+                // Pass -1 as lparam so DefWindowProcW does not repaint classic chrome on focus change.
+                call_prev(prev_proc(), -1)
+            }
+            WM_NCDESTROY => {
+                let prev = ORIG_WNDPROCS
+                    .lock()
+                    .ok()
+                    .and_then(|mut g| g.as_mut().and_then(|m| m.remove(&(hwnd as isize))));
+                if let Ok(mut g) = APPLIED_HWNDS.lock()
+                    && let Some(set) = g.as_mut()
+                {
+                    set.remove(&(hwnd as isize));
+                }
+                call_prev(prev, lparam)
+            }
+            _ => call_prev(prev_proc(), lparam),
+        }
+    }
+
+    pub fn apply_to_hwnd(hwnd: HWND) {
         use windows_sys::Win32::Graphics::{
             Dwm::{
                 DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -481,14 +549,12 @@ mod platform {
             Gdi::{CreateRectRgn, DeleteObject},
         };
 
-        static APPLIED_HWNDS: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
-
         if hwnd.is_null() {
             return;
         }
 
         if let Ok(mut guard) = APPLIED_HWNDS.lock() {
-            let set = guard.get_or_insert_with(HashSet::new);
+            let set = guard.get_or_insert_with(std::collections::HashSet::new);
             if set.contains(&(hwnd as isize)) {
                 return;
             }
@@ -539,7 +605,7 @@ mod platform {
     /// Windows 11 paints a frosted system backdrop and a 1px border behind
     /// transparent windows; turn both off so only egui's own pixels show.
     /// Older Windows ignores these attributes.
-    pub fn clear_backdrop(hwnd: windows_sys::Win32::Foundation::HWND) {
+    pub fn clear_backdrop(hwnd: HWND) {
         use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
         // DWMWA_SYSTEMBACKDROP_TYPE=DWMSBT_NONE, DWMWA_WINDOW_CORNER_PREFERENCE=DONOTROUND,
         // DWMWA_BORDER_COLOR=DWMWA_COLOR_NONE.
@@ -553,6 +619,50 @@ mod platform {
                     std::mem::size_of::<u32>() as u32,
                 );
             }
+        }
+    }
+
+    pub fn disable_borderless_shadow(hwnd: HWND) {
+        use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+        if hwnd.is_null() {
+            return;
+        }
+        let already_installed = ORIG_WNDPROCS
+            .lock()
+            .ok()
+            .is_some_and(|g| g.as_ref().is_some_and(|m| m.contains_key(&(hwnd as isize))));
+        if already_installed {
+            return;
+        }
+        clear_backdrop(hwnd);
+        // DWMWA_NCRENDERING_POLICY = 2, DWMNCRP_DISABLED = 1
+        let policy: u32 = 1;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                2,
+                &policy as *const _ as _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let prev =
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, borderless_wndproc as *const () as isize);
+            if prev != 0
+                && prev != borderless_wndproc as *const () as isize
+                && let Ok(mut guard) = ORIG_WNDPROCS.lock()
+            {
+                guard
+                    .get_or_insert_with(std::collections::HashMap::new)
+                    .insert(hwnd as isize, prev);
+            }
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
         }
     }
 
@@ -600,6 +710,17 @@ mod platform {
         }
     }
 
+    pub fn apply_borderless_transparent(title: &str) {
+        let title_w = wide(title);
+        unsafe {
+            let hwnd = FindWindowW(std::ptr::null(), title_w.as_ptr());
+            if !hwnd.is_null() {
+                apply_to_hwnd(hwnd);
+                disable_borderless_shadow(hwnd);
+            }
+        }
+    }
+
     pub fn apply_tool_window(title: &str) {
         let title_w = wide(title);
         unsafe {
@@ -608,6 +729,7 @@ mod platform {
                 return;
             }
             apply_to_hwnd(hwnd);
+            disable_borderless_shadow(hwnd);
             if IsWindowVisible(hwnd) == 0 {
                 return;
             }

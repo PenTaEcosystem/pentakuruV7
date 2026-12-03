@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-VERSION="0.2.4"
+VERSION="0.2.5"
 BUILD_NUM="2"
 mkdir -p dist
 platform="$(uname -s)"

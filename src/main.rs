@@ -830,8 +830,12 @@ Một giao diện đơn giản để tập trung vào điều anh đang làm."
                     self.status_clear = Some(Instant::now() + Duration::from_secs(3));
                     return;
                 }
-                self.ai_open = !self.ai_open;
-                if self.ai_open {
+                // Alt + A toggles the whole AI UI: chat box and reply bubble together.
+                if self.ai_open || self.ai_reply_bubble_visible() {
+                    self.ai_open = false;
+                    self.ai_bubble_dismissed = true;
+                } else {
+                    self.ai_open = true;
                     self.search_open = false;
                     self.ai_bubble_dismissed = false;
                     self.ai_focus = 10;
@@ -2845,9 +2849,7 @@ impl eframe::App for PentaKuru {
                     self.ai_reply_bubble_contents(ui);
                 });
                 ui.scope_builder(egui::UiBuilder::new().max_rect(pill_rect), |ui| {
-                    egui::Frame::NONE.inner_margin(10).show(ui, |ui| {
-                        let _ = self.ai_contents(ui);
-                    });
+                    let _ = self.ai_contents(ui);
                 });
             } else {
                 match preview.split('-').next().unwrap_or("") {
@@ -3753,6 +3755,7 @@ fn main() -> eframe::Result {
             .with_resizable(true)
             .with_decorations(false)
             .with_transparent(true)
+            .with_has_shadow(false)
             .with_always_on_top()
             .with_active(false),
         renderer: eframe::Renderer::Glow,
@@ -4328,6 +4331,33 @@ mod tests {
         assert!(!app.ai_bubble_dismissed);
         assert!(app.ai_reply_bubble_visible());
         assert!(!app.ai_history_expanded);
+    }
+
+    #[test]
+    fn alt_a_hides_and_restores_chat_and_reply_bubble_together() {
+        let ctx = egui::Context::default();
+        let mut app = PentaKuru::new(
+            &eframe::CreationContext::_new_kittest(ctx.clone()),
+            None,
+            true,
+        );
+        app.ai_history.push(ai::Message {
+            role: ai::Role::Assistant,
+            text: "Câu trả lời".into(),
+            images: Vec::new(),
+        });
+        app.ai_open = true;
+        assert!(app.ai_reply_bubble_visible());
+        app.handle_action(hotkeys::Action::Ai, 0, &ctx);
+        assert!(!app.ai_open);
+        assert!(!app.ai_reply_bubble_visible(), "reply hides with the chat");
+        app.handle_action(hotkeys::Action::Ai, 0, &ctx);
+        assert!(app.ai_open);
+        assert!(app.ai_reply_bubble_visible(), "and comes back with it");
+        // Only the bubble left on screen: Alt + A closes it too.
+        app.ai_open = false;
+        app.handle_action(hotkeys::Action::Ai, 0, &ctx);
+        assert!(!app.ai_open && !app.ai_reply_bubble_visible());
     }
 
     #[test]

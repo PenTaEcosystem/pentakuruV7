@@ -103,7 +103,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cat > release-notes.md <<'NOTES'
-          ## PentaKuru v0.2.4 — AI làm việc trực tiếp trong LibreOffice · Ghi chú định dạng trực tiếp · Todo có màu · Nhạc chuyển bài mượt · Edge TTS · Nhắc nhở qua AI
+          ## PentaKuru v0.2.5 — Sửa vỡ khung @DOC · Xóa đổ bóng & kính mờ Windows 11 · Tự cài LibreOffice trong Setup
+
+          ### Sửa lỗi trong v0.2.5
+          - **Sửa vỡ khung thanh chat AI khi dùng `@DOC`**: danh sách chọn tài liệu và chip `@DOC` được bọc gọn trong khung tự co giãn theo nội dung, không còn tràn hoặc cắt ngang ô nhập liệu, đồng thời lọc trùng các file giống nhau.
+          - **Xóa hoàn toàn viền đổ bóng / khung kính Windows 11**: tắt `DWMWA_NCRENDERING_POLICY` (`DWMNCRP_DISABLED`), triệt tiêu hack non-client 1px (`WM_NCCALCSIZE` / `WM_NCPAINT` / `WM_NCACTIVATE`) và `.with_has_shadow(false)` trên mọi cửa sổ trong suốt không viền (`PentaKuru Studio`, thanh chat AI, tìm kiếm, ghi chú, Mini Music, Sally).
+          - **Phím tắt `Alt + A`**: bật/tắt đồng thời cả thanh chat và bong bóng trả lời AI.
+          - **Bộ cài `PentaKuru-Setup.exe`**: đi kèm sẵn LibreOffice 26.8.1 (cùng WebView2 và VC++ Runtime), tự động cài đặt LibreOffice khi chọn gói mặc định.
 
           ### Mới trong v0.2.4
           - **AI mặc định của PentaKuru**: khi chưa nhập API key, app dùng máy chủ AI của PentaKuru (nếu bản build được cấu hình); nhập API key riêng trong Cài đặt sẽ thay thế.

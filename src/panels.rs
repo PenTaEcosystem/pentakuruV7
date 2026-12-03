@@ -37,10 +37,11 @@ impl PentaKuru {
                 .with_resizable(true)
                 .with_decorations(false)
                 .with_transparent(true)
+                .with_has_shadow(false)
                 .with_always_on_top()
                 .with_active(!self.smoke_test),
             |viewport_ui, _| {
-                system::apply_window_dark_and_transparency("PentaKuru · Ghi chú");
+                system::apply_borderless_transparent("PentaKuru · Ghi chú");
                 open = self.notes_ui(viewport_ui);
             },
         );
@@ -92,6 +93,7 @@ impl PentaKuru {
                     .with_resizable(false)
                     .with_decorations(false)
                     .with_transparent(true)
+                    .with_has_shadow(false)
                     .with_always_on_top()
                     .with_taskbar(false)
                     .with_active(!self.smoke_test),
@@ -135,6 +137,7 @@ impl PentaKuru {
                     .with_resizable(false)
                     .with_decorations(false)
                     .with_transparent(true)
+                    .with_has_shadow(false)
                     .with_always_on_top()
                     .with_taskbar(false)
                     .with_active(!self.smoke_test),
@@ -173,6 +176,7 @@ impl PentaKuru {
                     .with_resizable(false)
                     .with_decorations(false)
                     .with_transparent(true)
+                    .with_has_shadow(false)
                     .with_always_on_top()
                     .with_taskbar(false)
                     .with_active(false),
@@ -255,6 +259,7 @@ impl PentaKuru {
                 .with_resizable(false)
                 .with_decorations(false)
                 .with_transparent(true)
+                .with_has_shadow(false)
                 .with_always_on_top()
                 .with_taskbar(false)
                 .with_active(false),
@@ -2605,7 +2610,7 @@ impl PentaKuru {
                     .corner_radius(16)
                     .inner_margin(10)
             } else {
-                egui::Frame::NONE.inner_margin(10)
+                egui::Frame::NONE
             })
             .show(viewport_ui, |ui| self.ai_contents(ui));
 
@@ -2680,270 +2685,76 @@ impl PentaKuru {
                 .filter(|note| note.ai_shared)
                 .count();
             let has_strip = shared > 0 || !self.ai_attached_files.is_empty() || note_mode;
-            let height = composer_height(&self.ai_prompt, (ui.available_width() - 84.0).max(1.0))
-                + 20.0
-                + if has_strip { 20.0 } else { 0.0 };
-            let rect = Rect::from_min_size(
-                ui.max_rect().min - Vec2::splat(10.0),
-                Vec2::new(ui.available_width() + 20.0, height),
-            );
-            ui.painter().rect(
-                rect,
-                26,
-                Color32::from_rgba_unmultiplied(24, 24, 28, 242),
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 36)),
-                egui::StrokeKind::Inside,
-            );
-            if has_strip {
-                let mut tags = Vec::new();
-                if note_mode {
-                    tags.push("@note Tạo ghi chú".to_owned());
+            let has_doc_strip = {
+                #[cfg(feature = "office")]
+                {
+                    self.office.doc_bound.is_some() || !self.office.doc_choices.is_empty()
                 }
-                if shared > 0 {
-                    tags.push(format!("{shared} note"));
+                #[cfg(not(feature = "office"))]
+                {
+                    false
                 }
-                if !self.ai_attached_files.is_empty() {
-                    tags.push(format!("{} tệp", self.ai_attached_files.len()));
-                }
-                ui.label(
-                    egui::RichText::new(format!("AI · {}", tags.join(" · ")))
-                        .small()
-                        .color(Color32::from_rgb(100, 220, 175)),
-                );
-            }
-        }
-
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-        #[cfg(feature = "office")]
-        self.doc_strip_ui(ui);
-
-        // Composer row: `[+] [ TextEdit ] [↑ / Stop]`
-        ui.horizontal_top(|ui| {
-            let plus_hint = if !self.ai_attached_files.is_empty() {
-                format!(
-                    "Tùy chọn & tệp ({} tệp đính kèm)",
-                    self.ai_attached_files.len()
-                )
-            } else if note_mode {
-                "Tùy chọn · đang ở chế độ @note".to_owned()
-            } else {
-                "Tùy chọn chat & đính kèm".to_owned()
             };
-            let plus_resp = plus_pill_button(
-                ui,
-                &plus_hint,
-                !busy,
-                !self.ai_attached_files.is_empty() || note_mode,
-            );
-            egui::Popup::menu(&plus_resp).show(|ui| {
-                compact_menu(ui);
-                if ui
-                    .add_enabled(
-                        !busy && (!self.ai_history.is_empty() || self.ai_status.is_some()),
-                        egui::Button::new("Hội thoại mới"),
-                    )
-                    .clicked()
-                {
-                    reset = true;
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(!busy, egui::Button::new("Đính kèm tệp…"))
-                    .clicked()
-                {
-                    attach = true;
-                    ui.close();
-                }
-                if !self.ai_attached_files.is_empty()
-                    && ui
-                        .add_enabled(!busy, egui::Button::new("Gỡ tất cả tệp"))
-                        .clicked()
-                {
-                    self.ai_attached_files.clear();
-                    ui.close();
-                }
-                if ui.button("Chọn nhạc nhỏ (♪)").clicked() {
-                    music_picker_requested = true;
-                    ui.close();
-                }
-                ui.separator();
-                if ui
-                    .add_enabled(!busy, egui::Button::new("Chuyển sang @note"))
-                    .clicked()
-                {
-                    let body = ai::note_command(&self.ai_prompt)
-                        .unwrap_or(&self.ai_prompt)
-                        .to_owned();
-                    self.ai_prompt = if body.is_empty() {
-                        "@note ".into()
-                    } else {
-                        format!("@note {body}")
-                    };
-                    self.ai_focus = 1;
-                    ui.close();
-                }
-                if note_mode
-                    && ui
-                        .add_enabled(!busy, egui::Button::new("Về Chat thường"))
-                        .clicked()
-                {
-                    self.ai_prompt = ai::note_command(&self.ai_prompt)
-                        .unwrap_or(&self.ai_prompt)
-                        .to_owned();
-                    self.ai_focus = 1;
-                    ui.close();
-                }
-                ui.separator();
-                if !self.ai_history.is_empty()
-                    && ui
-                        .button(if expanded {
-                            "Thu gọn bong bóng"
-                        } else {
-                            "Mở rộng lịch sử chat"
-                        })
-                        .clicked()
-                {
-                    self.ai_history_expanded = !expanded;
-                    ui.close();
-                }
-                if self.tts_player.is_speaking() && ui.button("Dừng giọng đọc").clicked() {
-                    self.tts_player.stop();
-                    ui.close();
-                }
-                if ui.button("Cài đặt AI").clicked() {
-                    self.settings_open = true;
-                    ui.close();
-                }
-                if ui.button("Đóng thanh chat").clicked() {
-                    open = false;
-                    ui.close();
-                }
-            });
-
-            let right_reserve = if expanded { 76.0 } else { 40.0 };
-            let width = (ui.available_width() - right_reserve).max(1.0);
-            let editor_height = composer_height(&self.ai_prompt, width)
-                .min((ui.available_height() - if expanded { 100.0 } else { 0.0 }).max(32.0));
-            let editor = ui
-                .allocate_ui_with_layout(
-                    Vec2::new(width, editor_height),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(width);
-                        egui::ScrollArea::vertical()
-                            .id_salt("ai-composer-scroll")
-                            .max_height(editor_height)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::TextEdit::multiline(&mut self.ai_prompt)
-                                        .id_salt("pill-chat-input")
-                                        .frame(egui::Frame::NONE)
-                                        .margin(egui::vec2(0.0, 6.0))
-                                        .font(egui::FontId::proportional(14.0))
-                                        .desired_width(ui.available_width())
-                                        .desired_rows(1)
-                                        .min_size(Vec2::new(0.0, 32.0))
-                                        .lock_focus(true)
-                                        .return_key(egui::KeyboardShortcut::new(
-                                            egui::Modifiers::SHIFT,
-                                            egui::Key::Enter,
-                                        ))
-                                        .hint_text(if note_mode {
-                                            "Mô tả ghi chú hoặc công việc cần AI tạo…"
-                                        } else {
-                                            "Hỏi AI hoặc bắt đầu chat mới…"
-                                        }),
-                                )
-                            })
-                            .inner
-                    },
-                )
-                .inner;
-            editor.context_menu(|ui| {
-                compact_menu(ui);
-                if ui
-                    .add_enabled(
-                        !self.ai_prompt.is_empty(),
-                        egui::Button::new("Sao chép nội dung"),
-                    )
-                    .clicked()
-                {
-                    ctx.copy_text(self.ai_prompt.clone());
-                    ui.close();
-                }
-                if ui.button("Dán").clicked() {
-                    if let Ok(mut clipboard) = arboard::Clipboard::new()
-                        && let Ok(text) = clipboard.get_text()
-                    {
-                        self.ai_prompt.push_str(&text);
+            egui::Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(24, 24, 28, 242))
+                .stroke(Stroke::new(
+                    1.0,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                ))
+                .corner_radius(if has_doc_strip { 18 } else { 26 })
+                .inner_margin(10)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    if has_strip {
+                        let mut tags = Vec::new();
+                        if note_mode {
+                            tags.push("@note Tạo ghi chú".to_owned());
+                        }
+                        if shared > 0 {
+                            tags.push(format!("{shared} note"));
+                        }
+                        if !self.ai_attached_files.is_empty() {
+                            tags.push(format!("{} tệp", self.ai_attached_files.len()));
+                        }
+                        ui.label(
+                            egui::RichText::new(format!("AI · {}", tags.join(" · ")))
+                                .small()
+                                .color(Color32::from_rgb(100, 220, 175)),
+                        );
                     }
-                    self.ai_focus = 1;
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(
-                        !self.ai_prompt.is_empty(),
-                        egui::Button::new("Xóa nội dung"),
-                    )
-                    .clicked()
-                {
-                    self.ai_prompt.clear();
-                    ui.close();
-                }
-            });
-            if self.ai_focus > 0 {
-                ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
-                editor.request_focus();
-                self.ai_focus = if editor.has_focus() {
-                    0
-                } else {
-                    self.ai_focus.saturating_sub(1)
-                };
-            }
-
-            if expanded {
-                let attachment_label = if self.ai_attached_files.is_empty() {
-                    "Đính kèm tệp".to_owned()
-                } else {
-                    format!(
-                        "{} tệp đính kèm · chuột phải để gỡ",
-                        self.ai_attached_files.len()
-                    )
-                };
-                let files = theme::icon(ui, Glyph::Attach, &attachment_label, !busy);
-                attach |= files.clicked() && !busy;
-                files.context_menu(|ui| {
-                    compact_menu(ui);
-                    ui.label(format!("{} tệp đính kèm", self.ai_attached_files.len()));
-                    if ui
-                        .add_enabled(
-                            !busy && !self.ai_attached_files.is_empty(),
-                            egui::Button::new("Gỡ tất cả tệp"),
-                        )
-                        .clicked()
-                    {
-                        self.ai_attached_files.clear();
-                        ui.close();
-                    }
+                    #[cfg(feature = "office")]
+                    self.doc_strip_ui(ui);
+                    self.ai_composer_row(
+                        ui,
+                        &ctx,
+                        expanded,
+                        plain_enter,
+                        note_mode,
+                        &mut open,
+                        &mut reset,
+                        &mut attach,
+                        &mut music_picker_requested,
+                    );
                 });
-            }
-
-            let can_send =
-                !busy && (!self.ai_prompt.trim().is_empty() || !self.ai_attached_files.is_empty());
-            if busy {
-                let stop = theme::icon(ui, Glyph::Stop, "Dừng tác vụ · Esc", true);
-                if stop.clicked() {
-                    self.cancel_ai();
-                }
-            } else {
-                let send = send_pill_button(ui, can_send);
-                if can_send && (send.clicked() || (plain_enter && editor.has_focus())) {
-                    self.send_ai_prompt(&ctx);
-                }
-            }
-        });
+        } else {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            #[cfg(feature = "office")]
+            self.doc_strip_ui(ui);
+            self.ai_composer_row(
+                ui,
+                &ctx,
+                expanded,
+                plain_enter,
+                note_mode,
+                &mut open,
+                &mut reset,
+                &mut attach,
+                &mut music_picker_requested,
+            );
+        }
 
         if music_picker_requested {
             self.toggle_ai_music_picker(&ctx);
@@ -3072,6 +2883,248 @@ impl PentaKuru {
         }
 
         (open, reset, attach, save_reply)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ai_composer_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        expanded: bool,
+        plain_enter: bool,
+        note_mode: bool,
+        open: &mut bool,
+        reset: &mut bool,
+        attach: &mut bool,
+        music_picker_requested: &mut bool,
+    ) {
+        let busy = self.ai_job.is_some();
+        // Composer row: `[+] [ TextEdit ] [↑ / Stop]`
+        ui.horizontal_top(|ui| {
+            let plus_hint = if !self.ai_attached_files.is_empty() {
+                format!(
+                    "Tùy chọn & tệp ({} tệp đính kèm)",
+                    self.ai_attached_files.len()
+                )
+            } else if note_mode {
+                "Tùy chọn · đang ở chế độ @note".to_owned()
+            } else {
+                "Tùy chọn chat & đính kèm".to_owned()
+            };
+            let plus_resp = plus_pill_button(
+                ui,
+                &plus_hint,
+                !busy,
+                !self.ai_attached_files.is_empty() || note_mode,
+            );
+            egui::Popup::menu(&plus_resp).show(|ui| {
+                compact_menu(ui);
+                if ui
+                    .add_enabled(
+                        !busy && (!self.ai_history.is_empty() || self.ai_status.is_some()),
+                        egui::Button::new("Hội thoại mới"),
+                    )
+                    .clicked()
+                {
+                    *reset = true;
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Đính kèm tệp…"))
+                    .clicked()
+                {
+                    *attach = true;
+                    ui.close();
+                }
+                if !self.ai_attached_files.is_empty()
+                    && ui
+                        .add_enabled(!busy, egui::Button::new("Gỡ tất cả tệp"))
+                        .clicked()
+                {
+                    self.ai_attached_files.clear();
+                    ui.close();
+                }
+                if ui.button("Chọn nhạc nhỏ (♪)").clicked() {
+                    *music_picker_requested = true;
+                    ui.close();
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Chuyển sang @note"))
+                    .clicked()
+                {
+                    let body = ai::note_command(&self.ai_prompt)
+                        .unwrap_or(&self.ai_prompt)
+                        .to_owned();
+                    self.ai_prompt = if body.is_empty() {
+                        "@note ".into()
+                    } else {
+                        format!("@note {body}")
+                    };
+                    self.ai_focus = 1;
+                    ui.close();
+                }
+                if note_mode
+                    && ui
+                        .add_enabled(!busy, egui::Button::new("Về Chat thường"))
+                        .clicked()
+                {
+                    self.ai_prompt = ai::note_command(&self.ai_prompt)
+                        .unwrap_or(&self.ai_prompt)
+                        .to_owned();
+                    self.ai_focus = 1;
+                    ui.close();
+                }
+                ui.separator();
+                if !self.ai_history.is_empty()
+                    && ui
+                        .button(if expanded {
+                            "Thu gọn bong bóng"
+                        } else {
+                            "Mở rộng lịch sử chat"
+                        })
+                        .clicked()
+                {
+                    self.ai_history_expanded = !expanded;
+                    ui.close();
+                }
+                if self.tts_player.is_speaking() && ui.button("Dừng giọng đọc").clicked() {
+                    self.tts_player.stop();
+                    ui.close();
+                }
+                if ui.button("Cài đặt AI").clicked() {
+                    self.settings_open = true;
+                    ui.close();
+                }
+                if ui.button("Đóng thanh chat").clicked() {
+                    *open = false;
+                    ui.close();
+                }
+            });
+
+            let right_reserve = if expanded { 76.0 } else { 40.0 };
+            let width = (ui.available_width() - right_reserve).max(1.0);
+            let editor_height = composer_height(&self.ai_prompt, width)
+                .min((ui.available_height() - if expanded { 100.0 } else { 0.0 }).max(32.0));
+            let editor = ui
+                .allocate_ui_with_layout(
+                    Vec2::new(width, editor_height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(width);
+                        egui::ScrollArea::vertical()
+                            .id_salt("ai-composer-scroll")
+                            .max_height(editor_height)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut self.ai_prompt)
+                                        .id_salt("pill-chat-input")
+                                        .frame(egui::Frame::NONE)
+                                        .margin(egui::vec2(0.0, 6.0))
+                                        .font(egui::FontId::proportional(14.0))
+                                        .desired_width(ui.available_width())
+                                        .desired_rows(1)
+                                        .min_size(Vec2::new(0.0, 32.0))
+                                        .lock_focus(true)
+                                        .return_key(egui::KeyboardShortcut::new(
+                                            egui::Modifiers::SHIFT,
+                                            egui::Key::Enter,
+                                        ))
+                                        .hint_text(if note_mode {
+                                            "Mô tả ghi chú hoặc công việc cần AI tạo…"
+                                        } else {
+                                            "Hỏi AI hoặc bắt đầu chat mới…"
+                                        }),
+                                )
+                            })
+                            .inner
+                    },
+                )
+                .inner;
+            editor.context_menu(|ui| {
+                compact_menu(ui);
+                if ui
+                    .add_enabled(
+                        !self.ai_prompt.is_empty(),
+                        egui::Button::new("Sao chép nội dung"),
+                    )
+                    .clicked()
+                {
+                    ctx.copy_text(self.ai_prompt.clone());
+                    ui.close();
+                }
+                if ui.button("Dán").clicked() {
+                    if let Ok(mut clipboard) = arboard::Clipboard::new()
+                        && let Ok(text) = clipboard.get_text()
+                    {
+                        self.ai_prompt.push_str(&text);
+                    }
+                    self.ai_focus = 1;
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        !self.ai_prompt.is_empty(),
+                        egui::Button::new("Xóa nội dung"),
+                    )
+                    .clicked()
+                {
+                    self.ai_prompt.clear();
+                    ui.close();
+                }
+            });
+            if self.ai_focus > 0 {
+                ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
+                editor.request_focus();
+                self.ai_focus = if editor.has_focus() {
+                    0
+                } else {
+                    self.ai_focus.saturating_sub(1)
+                };
+            }
+
+            if expanded {
+                let attachment_label = if self.ai_attached_files.is_empty() {
+                    "Đính kèm tệp".to_owned()
+                } else {
+                    format!(
+                        "{} tệp đính kèm · chuột phải để gỡ",
+                        self.ai_attached_files.len()
+                    )
+                };
+                let files = theme::icon(ui, Glyph::Attach, &attachment_label, !busy);
+                *attach |= files.clicked() && !busy;
+                files.context_menu(|ui| {
+                    compact_menu(ui);
+                    ui.label(format!("{} tệp đính kèm", self.ai_attached_files.len()));
+                    if ui
+                        .add_enabled(
+                            !busy && !self.ai_attached_files.is_empty(),
+                            egui::Button::new("Gỡ tất cả tệp"),
+                        )
+                        .clicked()
+                    {
+                        self.ai_attached_files.clear();
+                        ui.close();
+                    }
+                });
+            }
+
+            let can_send =
+                !busy && (!self.ai_prompt.trim().is_empty() || !self.ai_attached_files.is_empty());
+            if busy {
+                let stop = theme::icon(ui, Glyph::Stop, "Dừng tác vụ · Esc", true);
+                if stop.clicked() {
+                    self.cancel_ai();
+                }
+            } else {
+                let send = send_pill_button(ui, can_send);
+                if can_send && (send.clicked() || (plain_enter && editor.has_focus())) {
+                    self.send_ai_prompt(ctx);
+                }
+            }
+        });
     }
 
     fn chat_menu(&mut self, ui: &mut egui::Ui, open: &mut bool, reset: &mut bool) {
@@ -3586,5 +3639,73 @@ mod tests {
         assert!(truncated_long);
         assert!(trimmed.ends_with('…'));
         assert!(trimmed.chars().count() <= 81);
+    }
+
+    #[cfg(feature = "office")]
+    #[test]
+    fn compact_doc_strip_fits_inside_ai_dock_height() {
+        let ctx = egui::Context::default();
+        let mut app = PentaKuru::new(
+            &eframe::CreationContext::_new_kittest(ctx.clone()),
+            None,
+            true,
+        );
+        let sample = |name: &str| crate::office::File {
+            path: std::path::PathBuf::from(format!("C:/tmp/{name}")),
+            name: name.to_owned(),
+            kind: crate::office::Kind::Excel,
+            labels: Vec::new(),
+            manual: false,
+            last_opened: 0,
+        };
+
+        // 1. Bound @DOC chip case
+        app.office.doc_bound = Some(sample("account_anglo_saxon.ods"));
+        let dock_h_bound = ai_height(false, 1) + app.doc_strip_height();
+        let mut used_bound = 0.0_f32;
+        let mut out_bound = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(480.0, dock_h_bound),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = app.ai_contents(ui);
+                used_bound = ui.min_rect().height();
+            },
+        );
+        out_bound.textures_delta.clear();
+        assert!(
+            used_bound <= dock_h_bound,
+            "bound @DOC content ({used_bound}) exceeded ai_dock height ({dock_h_bound})"
+        );
+
+        // 2. 6-item @DOC choice list case
+        app.office.doc_bound = None;
+        app.office.doc_choices = (1..=6)
+            .map(|i| sample(&format!("document_{i}.xlsx")))
+            .collect();
+        let dock_h_list = ai_height(false, 1) + app.doc_strip_height();
+        let mut used_list = 0.0_f32;
+        let mut out_list = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(480.0, dock_h_list),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = app.ai_contents(ui);
+                used_list = ui.min_rect().height();
+            },
+        );
+        out_list.textures_delta.clear();
+        assert!(
+            used_list <= dock_h_list,
+            "@DOC 6-item list ({used_list}) exceeded ai_dock height ({dock_h_list})"
+        );
     }
 }

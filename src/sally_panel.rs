@@ -31,6 +31,7 @@ impl PentaKuru {
             .with_min_inner_size([460.0, 320.0])
             .with_decorations(false)
             .with_transparent(true)
+            .with_has_shadow(false)
             .with_active(!self.smoke_test);
         if always_on_top {
             vb = vb.with_always_on_top();
@@ -39,7 +40,7 @@ impl PentaKuru {
             ViewportId::from_hash_of("sally_translator"),
             vb,
             |viewport_ui, _| {
-                crate::system::apply_window_dark_and_transparency("Sally");
+                crate::system::apply_borderless_transparent("Sally");
                 open = self.sally_ui(viewport_ui);
             },
         );

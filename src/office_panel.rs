@@ -337,14 +337,14 @@ impl PentaKuru {
     /// Extra height the AI dock needs for the @DOC chip / choice list.
     pub(super) fn doc_strip_height(&self) -> f32 {
         let bound = if self.office.doc_bound.is_some() {
-            26.0
+            30.0
         } else {
             0.0
         };
         let choices = self.office.doc_choices.len().min(6) as f32;
         bound
             + if choices > 0.0 {
-                22.0 + 26.0 * choices
+                32.0 + 26.0 * choices
             } else {
                 0.0
             }
@@ -364,7 +364,7 @@ impl PentaKuru {
             }));
         }
         if let Some(docs) = system::take(&mut self.office.doc_list_job) {
-            self.office.doc_choices = if docs.is_empty() {
+            let candidates = if docs.is_empty() {
                 // Nothing open yet: offer the most recent documents instead.
                 let mut recent = if self.office.files.is_empty() {
                     office::load_library()
@@ -372,11 +372,21 @@ impl PentaKuru {
                     self.office.files.clone()
                 };
                 recent.sort_by_key(|f| std::cmp::Reverse(f.last_opened));
-                recent.truncate(6);
                 recent
             } else {
                 docs
             };
+            let mut seen_paths = std::collections::HashSet::new();
+            let mut unique = Vec::new();
+            for file in candidates {
+                if seen_paths.insert(file.path.clone()) {
+                    unique.push(file);
+                    if unique.len() == 6 {
+                        break;
+                    }
+                }
+            }
+            self.office.doc_choices = unique;
             if self.office.doc_choices.is_empty() {
                 self.ai_status =
                     Some("Chưa có tài liệu nào. Mở Writer/Calc/Impress trong Office trước.".into());
