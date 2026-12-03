@@ -103,7 +103,18 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cat > release-notes.md <<'NOTES'
-          ## PentaKuru v0.2.3 — Tách 2 phiên bản Full & Lite · Hỗ trợ macOS · Edge TTS · Nhắc nhở qua AI
+          ## PentaKuru v0.2.4 — AI làm việc trực tiếp trong LibreOffice · Ghi chú định dạng trực tiếp · Todo có màu · Nhạc chuyển bài mượt · Edge TTS · Nhắc nhở qua AI
+
+          ### Mới trong v0.2.4
+          - **AI mặc định của PentaKuru**: khi chưa nhập API key, app dùng máy chủ AI của PentaKuru (nếu bản build được cấu hình); nhập API key riêng trong Cài đặt sẽ thay thế.
+          - **Office gọn**: chỉ còn 3 ô Writer / Calc / Impress và nút 🔍 mở cửa sổ tìm file riêng.
+          - **Mở bằng PentaKuru**: bộ cài đăng ký "Open with" cho Word/Excel/PowerPoint/ODF/RTF/TXT/CSV, bấm là mở thẳng LibreOffice.
+          - **@DOC trong chat AI**: gõ @DOC để chọn tài liệu đang mở; AI viết/chỉnh trực tiếp (có heading) cho tới khi bấm ×. Nhờ AI "mở file …" sẽ mở ngay, hoặc hiện danh sách để chọn khi có nhiều file khớp.
+          - **Đổi cài đặt qua chat**: nhờ AI bật/tắt, đổi giọng đọc, đổi số phút… (trừ API key và phím tắt).
+          - **Bộ cài chọn sẵn LibreOffice**: trước đây Office bị bỏ chọn mặc định nên cài xong không có LibreOffice.
+          - **Ghi chú định dạng trực tiếp**: bỏ nút con mắt; tiêu đề, đậm, nghiêng, code hiện ngay khi gõ.
+          - **Todo có màu**: vạch màu theo trạng thái, thẻ tới hạn chớp nhẹ màu đỏ; gộp các nút AI thành một nút ✦.
+          - **Mini Music**: chuyển bài mượt (nhỏ dần 5 giây cuối, mở bài mới ngay) và nút gạt ẩn đĩa khi thu gọn.
 
           ### Mới trong v0.2.3 (Windows)
           - **Bộ cài offline `PentaKuru-Setup.exe`**: bản Full mang sẵn LibreOffice, WebView2 và Visual C++ Runtime, cài không cần Internet.
