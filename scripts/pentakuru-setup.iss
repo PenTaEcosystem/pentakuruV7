@@ -110,10 +110,10 @@ Name: "notes"; Description: "Ghi chú"; Types: standard
 Name: "search"; Description: "Tìm file"; Types: standard
 Name: "spell"; Description: "Sửa chính tả"; Types: standard
 Name: "sally"; Description: "Sally — phiên dịch"; Types: standard
-Name: "office"; Description: "Office — LibreOffice"; Flags: disablenouninstallwarning
-Name: "office\writer"; Description: "Writer — tài liệu Word, AI chỉnh sửa"; Flags: disablenouninstallwarning
-Name: "office\impress"; Description: "Impress — PowerPoint, AI chỉnh sửa"; Flags: disablenouninstallwarning
-Name: "office\calc"; Description: "Calc — mở bảng tính Excel"; Flags: disablenouninstallwarning
+Name: "office"; Description: "Office — LibreOffice"; Types: standard custom; Flags: disablenouninstallwarning
+Name: "office\writer"; Description: "Writer — tài liệu Word, AI chỉnh sửa"; Types: standard custom; Flags: disablenouninstallwarning
+Name: "office\impress"; Description: "Impress — PowerPoint, AI chỉnh sửa"; Types: standard custom; Flags: disablenouninstallwarning
+Name: "office\calc"; Description: "Calc — mở bảng tính Excel"; Types: standard custom; Flags: disablenouninstallwarning
 Name: "music"; Description: "Penta Music — nhạc, playlist và tìm kiếm"; Flags: disablenouninstallwarning
 Name: "clip"; Description: "Penta Clip — video"; Flags: disablenouninstallwarning
 
