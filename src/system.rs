@@ -83,6 +83,27 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
+/// Blocking error box for runs that never open a window (e.g. "Open with").
+#[cfg(feature = "office")]
+pub fn alert(title: &str, text: &str) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (title, text) = (wide(title), wide(text));
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONWARNING,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("{title}: {text}");
+}
+
 pub fn home_dir() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))

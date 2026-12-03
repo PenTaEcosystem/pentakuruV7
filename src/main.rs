@@ -549,7 +549,7 @@ impl PentaKuru {
                 }
 
                 #[cfg(feature = "office")]
-                "office" | "office-library" => {
+                "office" | "office-library" | "office-search" => {
                     let file = office::File {
                         path: PathBuf::from(".build/ui-office/Giao-an.docx"),
                         name: "Giáo án Ngữ văn.docx".into(),
@@ -560,7 +560,7 @@ impl PentaKuru {
                     };
                     app.office.files.push(file);
                     app.office.status = "Bản xem trước · dữ liệu mẫu".into();
-                    if kind == "office-library" {
+                    if kind != "office" {
                         for (name, file_kind) in [
                             ("Bài giảng và kế hoạch học tập.docx", office::Kind::Word),
                             ("Bảng tính không có tiêu đề.xlsx", office::Kind::Excel),
@@ -884,6 +884,21 @@ Một giao diện đơn giản để tập trung vào điều anh đang làm."
         // Tự động dừng hệ thống nhắc nhở ngay khi người dùng nhắn tin với AI.
         self.pause_reminders_for_chat();
 
+        #[cfg(feature = "office")]
+        {
+            // "2" picks the second file from the list the chat is showing.
+            if let Ok(number) = prompt.parse::<usize>()
+                && (1..=self.office.doc_choices.len()).contains(&number)
+            {
+                self.ai_prompt.clear();
+                self.pick_doc_choice(ctx, number - 1);
+                return;
+            }
+            if self.send_to_bound_doc(ctx, &prompt) {
+                return;
+            }
+        }
+
         let prompt_trimmed = prompt.trim();
         let prompt_lower = prompt_trimmed.to_lowercase();
 
@@ -1177,8 +1192,9 @@ Một giao diện đơn giản để tập trung vào điều anh đang làm."
                 "\nNếu người dùng nhờ mở/phát nhạc hoặc video mà chưa nhập Music/Clip MCP Key trong Cài đặt (Alt + Q), đừng nói mơ hồ; hãy nhắc ngắn gọn mở Cài đặt (Alt + Q) → Music · Clip & MCP để dán Music Key / Clip Key."
             }
         };
+        let settings_json = self.settings_for_ai();
         let task_hint = format!(
-            "\nHỆ THỐNG GHI CHÚ, KANBAN & NHẮC NHỞ QUA AI ĐÃ SẴN SÀNG (Thư mục hiện có: {folders_list}). Mọi thiết lập nhắc nhở đều cấu hình trực tiếp qua hội thoại AI và tự động tạm dừng khi người dùng nhắn tin với AI. Khi người dùng chat tự nhiên nhờ TẠO thư mục / TẠO ghi chú / TẠO công việc Kanban (có giờ hẹn, tần suất nhắc hoặc hằng ngày \"mỗi ngày\" / Daily), THIẾT LẬP/BẬT/TẮT nhắc nhở, HỦY lịch hoặc ĐÁNH DẤU XONG, hãy đáp ngắn gọn thân thiện và gắn đúng thẻ ở cuối:\n- Tạo thư mục+ghi chú+lịch Kanban: [[TASK_ACTION:{{\"action\":\"create_plan\",\"folder\":\"Tên thư mục mới hoặc cũ\",\"title\":\"Tiêu đề\",\"schedule\":\"daily|weekly|none\",\"due_at\":\"HH:MM hoặc rỗng\",\"interval_mins\":0,\"weekly_target\":7,\"remind\":true,\"next_week_command\":\"Lệnh nếu xong tuần tạo bài mới\",\"tasks\":[{{\"title\":\"Tên việc\",\"note\":\"Chi tiết ngắn\"}}]}}]]\n- Thiết lập/bật/tắt chế độ nhắc nhở: [[TASK_ACTION:{{\"action\":\"configure_reminders\",\"startup\":true,\"interval_mins\":30,\"focus_alert_mins\":45,\"proactive_rhythm\":true,\"paused\":false}}]] (chỉ điền các trường người dùng muốn đổi; dùng \"paused\":true để dừng nhắc nhở, \"paused\":false để bật lại)\n- Hủy lịch nhắc: [[TASK_ACTION:{{\"action\":\"cancel_schedule\",\"query\":\"từ khóa việc\"}}]]\n- Xong việc: [[TASK_ACTION:{{\"action\":\"complete_task\",\"query\":\"từ khóa việc\"}}]]\n- Tạo thư mục: [[TASK_ACTION:{{\"action\":\"create_folder\",\"folder\":\"Tên thư mục\"}}]]\nLưu ý: Công việc đã xong được tự động lọc bỏ khỏi ngữ cảnh để tránh nhắc thừa."
+            "\nHỆ THỐNG GHI CHÚ, KANBAN & NHẮC NHỞ QUA AI ĐÃ SẴN SÀNG (Thư mục hiện có: {folders_list}). Mọi thiết lập nhắc nhở đều cấu hình trực tiếp qua hội thoại AI và tự động tạm dừng khi người dùng nhắn tin với AI. Khi người dùng chat tự nhiên nhờ TẠO thư mục / TẠO ghi chú / TẠO công việc Kanban (có giờ hẹn, tần suất nhắc hoặc hằng ngày \"mỗi ngày\" / Daily), THIẾT LẬP/BẬT/TẮT nhắc nhở, HỦY lịch hoặc ĐÁNH DẤU XONG, hãy đáp ngắn gọn thân thiện và gắn đúng thẻ ở cuối:\n- Tạo thư mục+ghi chú+lịch Kanban: [[TASK_ACTION:{{\"action\":\"create_plan\",\"folder\":\"Tên thư mục mới hoặc cũ\",\"title\":\"Tiêu đề\",\"schedule\":\"daily|weekly|none\",\"due_at\":\"HH:MM hoặc rỗng\",\"interval_mins\":0,\"weekly_target\":7,\"remind\":true,\"next_week_command\":\"Lệnh nếu xong tuần tạo bài mới\",\"tasks\":[{{\"title\":\"Tên việc\",\"note\":\"Chi tiết ngắn\"}}]}}]]\n- Thiết lập/bật/tắt chế độ nhắc nhở: [[TASK_ACTION:{{\"action\":\"configure_reminders\",\"startup\":true,\"interval_mins\":30,\"focus_alert_mins\":45,\"proactive_rhythm\":true,\"paused\":false}}]] (chỉ điền các trường người dùng muốn đổi; dùng \"paused\":true để dừng nhắc nhở, \"paused\":false để bật lại)\n- Hủy lịch nhắc: [[TASK_ACTION:{{\"action\":\"cancel_schedule\",\"query\":\"từ khóa việc\"}}]]\n- Xong việc: [[TASK_ACTION:{{\"action\":\"complete_task\",\"query\":\"từ khóa việc\"}}]]\n- Tạo thư mục: [[TASK_ACTION:{{\"action\":\"create_folder\",\"folder\":\"Tên thư mục\"}}]]\n- Mở tài liệu Word/Excel/PowerPoint theo tên hoặc thư mục: [[TASK_ACTION:{{\"action\":\"open_document\",\"query\":\"từ khóa tên file\"}}]]\n- Đổi cài đặt app khi người dùng nhờ (bật/tắt, đổi giọng, đổi số phút…): [[TASK_ACTION:{{\"action\":\"update_setting\",\"key\":\"đường.dẫn.trong.cai_dat_hien_tai\",\"value\":giá_trị_cùng_kiểu}}]] (mỗi cài đặt một thẻ; không đổi API key hay phím tắt)\nLưu ý: Công việc đã xong được tự động lọc bỏ khỏi ngữ cảnh để tránh nhắc thừa.\n<cai_dat_hien_tai>{settings_json}</cai_dat_hien_tai>"
         );
         let user_profile_block = if user_profile.is_empty() {
             String::new()
@@ -2858,6 +2874,8 @@ impl eframe::App for PentaKuru {
                             });
                     }
                     #[cfg(feature = "office")]
+                    "office" if preview == "office-search" => self.office_search_ui(ui),
+                    #[cfg(feature = "office")]
                     "office" => self.office_ui(ui),
                     "icons" => {
                         self.dock_settings_ui(ui);
@@ -3636,6 +3654,21 @@ fn main() -> eframe::Result {
         installer::check_installed(&output[1]);
         return Ok(());
     }
+    // Explorer "Open with PentaKuru" passes exactly one path: hand it to LibreOffice
+    // without taking over the running PentaKuru instance.
+    #[cfg(feature = "office")]
+    if let [_, file] = args.as_slice()
+        && !file.starts_with("--")
+        && std::path::Path::new(file).is_file()
+    {
+        if let Err(error) = office::open_external(std::path::Path::new(file)) {
+            system::alert(
+                "PentaKuru · Office",
+                &format!("Không mở được tài liệu: {error}"),
+            );
+        }
+        return Ok(());
+    }
     let motion_check = args.iter().any(|a| a == "--motion-check");
     let screenshot = args
         .iter()
@@ -3686,7 +3719,8 @@ fn main() -> eframe::Result {
             Some("ai-error") => [540.0, 160.0],
             Some("ai-menu-compact") => [540.0, 220.0],
             Some("ai-long") => [320.0, 360.0],
-            Some("office") => [400.0, 440.0],
+            Some("office") => [400.0, 88.0],
+            Some("office-search") => [420.0, 440.0],
             Some("icons") => [400.0, 560.0],
             Some("settings" | "settings-tts") => [480.0, 520.0],
             _ => [160.0, 190.0],

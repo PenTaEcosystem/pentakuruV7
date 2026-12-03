@@ -734,6 +734,17 @@ pub enum AiTaskAction {
         #[serde(default)]
         paused: Option<bool>,
     },
+    /// Open a LibreOffice document whose name/folder matches `query`.
+    OpenDocument {
+        #[serde(default)]
+        query: String,
+    },
+    /// Change one app setting; `key` is a dotted path such as `integrations.crossfade`.
+    UpdateSetting {
+        key: String,
+        #[serde(default)]
+        value: Value,
+    },
 }
 
 /// Extracts and strips `[[TASK_ACTION:{...}]]` blocks from an AI reply using brace matching.
@@ -1111,6 +1122,27 @@ mod tests {
             "https://generativelanguage.googleapis.com/v1beta"
         );
         assert!(settings.can_list() && !settings.ready());
+    }
+
+    #[test]
+    fn parses_open_document_and_update_setting_actions() {
+        let (text, actions) = extract_ai_task_actions(
+            "Ok [[TASK_ACTION:{\"action\":\"open_document\",\"query\":\"báo cáo\"}]] \
+             [[TASK_ACTION:{\"action\":\"update_setting\",\"key\":\"integrations.crossfade\",\"value\":false}]]",
+        );
+        assert_eq!(text, "Ok");
+        assert_eq!(
+            actions,
+            vec![
+                AiTaskAction::OpenDocument {
+                    query: "báo cáo".into()
+                },
+                AiTaskAction::UpdateSetting {
+                    key: "integrations.crossfade".into(),
+                    value: json!(false)
+                }
+            ]
+        );
     }
 
     #[test]

@@ -787,9 +787,24 @@ def compose_doc(doc, request):
     raise ValueError("Loại tài liệu này chưa hỗ trợ AI viết bố cục.")
 
 
+def open_documents(office):
+    docs = []
+    components = office.getComponents().createEnumeration()
+    while components.hasMoreElements():
+        component = components.nextElement()
+        url = component.getURL() if hasattr(component, "getURL") else ""
+        if not url.startswith("file:"):
+            continue
+        title = component.getTitle() if hasattr(component, "getTitle") else ""
+        docs.append({"path": uno.fileUrlToSystemPath(url), "title": title})
+    return {"docs": docs}
+
+
 def execute(request):
     office = desktop(request)
     command = request["command"]
+    if command == "list":
+        return open_documents(office)
     if command == "shutdown_fixture":
         if not request["pipe"].startswith("pentakuruofficenativecheck") or ".build" not in Path(request["profile"]).parts:
             raise ValueError("Chỉ dừng instance kiểm thử.")

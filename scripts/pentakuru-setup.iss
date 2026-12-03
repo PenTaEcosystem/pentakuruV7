@@ -158,6 +158,33 @@ Type: dirifempty; Name: "{userdocs}\Penteye Notes\DeepTutor"
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Penteye"; ValueData: """{app}\PentaKuru.exe"""; Flags: uninsdeletevalue; Check: LegacyAutostartEnabled
 
+; "Open with PentaKuru" for documents: the file opens straight in LibreOffice.
+Root: HKCU; Subkey: "Software\Classes\PentaKuru.Document"; ValueType: string; ValueName: ""; ValueData: "Tài liệu · mở bằng PentaKuru (LibreOffice)"; Flags: uninsdeletekey; Components: office
+Root: HKCU; Subkey: "Software\Classes\PentaKuru.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\PentaKuru.exe"",0"; Components: office
+Root: HKCU; Subkey: "Software\Classes\PentaKuru.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\PentaKuru.exe"" ""%1"""; Components: office
+Root: HKCU; Subkey: "Software\Classes\Applications\PentaKuru.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\PentaKuru.exe"" ""%1"""; Flags: uninsdeletekey; Components: office
+Root: HKCU; Subkey: "Software\Classes\.doc\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.docm\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.dot\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.dotx\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.odt\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.ott\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.rtf\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.xls\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.xlsm\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.ods\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.ots\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.ppt\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.pptx\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.pps\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.ppsx\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.odp\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+Root: HKCU; Subkey: "Software\Classes\.otp\OpenWithProgids"; ValueType: none; ValueName: "PentaKuru.Document"; Flags: uninsdeletevalue; Components: office
+
 [Icons]
 Name: "{group}\PentaKuru"; Filename: "{app}\PentaKuru.exe"; WorkingDir: "{app}"
 Name: "{group}\Gỡ PentaKuru"; Filename: "{uninstallexe}"

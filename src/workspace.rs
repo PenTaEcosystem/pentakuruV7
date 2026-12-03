@@ -1025,6 +1025,20 @@ impl PentaKuru {
                         "Đã tạo ghi chú «{clean_title}»{folder_note} và {synced} việc Kanban."
                     ));
                 }
+                crate::ai::AiTaskAction::OpenDocument { query } => {
+                    #[cfg(feature = "office")]
+                    logs.push(self.open_document_by_query(query));
+                    #[cfg(not(feature = "office"))]
+                    {
+                        let _ = query;
+                        logs.push("Bản Lite không có LibreOffice để mở tài liệu.".into());
+                    }
+                }
+                crate::ai::AiTaskAction::UpdateSetting { key, value } => {
+                    logs.push(match self.apply_setting_from_chat(key, value) {
+                        Ok(message) | Err(message) => message,
+                    });
+                }
                 crate::ai::AiTaskAction::CancelSchedule { query } => {
                     if self.workspace.storage_ready {
                         let mut board = self.workspace.board.clone();

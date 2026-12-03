@@ -106,6 +106,18 @@ pub enum ResultItem {
 pub struct State {
     pub files: Vec<File>,
     pub query: String,
+    /// Document the AI chat is attached to via @DOC (until the user clicks ×).
+    pub doc_bound: Option<File>,
+    /// Files offered in the chat: open tabs for @DOC, or candidates to open.
+    pub doc_choices: Vec<File>,
+    /// true: picking a choice attaches it to the chat; false: it just opens it.
+    pub doc_choices_bind: bool,
+    pub doc_list_job: Option<system::Job<Vec<File>>>,
+    /// Opened on the next frame (actions from chat have no egui context).
+    pub pending_open: Option<File>,
+    pub search_open: bool,
+    pub search_focus: bool,
+    pub search_enter: bool,
     pub status: String,
     pub job: Option<system::Job<Result<ResultItem, String>>>,
     pub cancel: Arc<AtomicBool>,
@@ -117,6 +129,14 @@ impl Default for State {
         Self {
             files: Vec::new(),
             query: String::new(),
+            doc_bound: None,
+            doc_choices: Vec::new(),
+            doc_choices_bind: false,
+            doc_list_job: None,
+            pending_open: None,
+            search_open: false,
+            search_focus: false,
+            search_enter: false,
             status: String::new(),
             job: None,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -128,6 +148,97 @@ impl Default for State {
 fn library_path() -> PathBuf {
     system::data_dir().join("Office/library.json")
 }
+/// Documents open right now in PentaKuru's LibreOffice; empty when it is not running.
+pub fn open_documents(settings: &Settings) -> Vec<File> {
+    let Ok(data) = call(settings, Path::new(""), "list", json!({})) else {
+        return Vec::new();
+    };
+    data["docs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|doc| {
+            let path = PathBuf::from(doc["path"].as_str()?);
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            Some(File {
+                kind: Kind::from_path(&path).unwrap_or(Kind::Word),
+                name,
+                path,
+                labels: Vec::new(),
+                manual: false,
+                last_opened: 0,
+            })
+        })
+        .collect()
+}
+
+/// "Open with PentaKuru": open the file straight in LibreOffice (the same private
+/// instance the AI drives) and list it under recent documents.
+pub fn open_external(path: &Path) -> Result<(), String> {
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    // shortcut: uses the default LibreOffice lookup, not a custom program folder from Settings.
+    call(&Settings::default(), &path, "open", json!({}))?;
+    if let Some(kind) = Kind::from_path(&path) {
+        let library = library_path();
+        let mut files: Vec<File> = std::fs::read(&library)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        if let Some(file) = files.iter_mut().find(|f| f.path == path) {
+            file.last_opened = now;
+        } else {
+            files.push(File {
+                name: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into(),
+                path,
+                kind,
+                labels: Vec::new(),
+                manual: false,
+                last_opened: now,
+            });
+        }
+        save_library_at(&files, &library)?;
+    }
+    Ok(())
+}
+
+/// Saved library (no folder scan); used before the Office window ever indexed.
+pub fn load_library() -> Vec<File> {
+    std::fs::read(library_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Edit operation for a chat message sent while a document is attached:
+/// 0 spelling, 1 rewrite existing text, 6 write new content with headings.
+pub fn doc_operation(prompt: &str) -> usize {
+    let lower = system::fold(prompt);
+    if lower.contains("chinh ta") {
+        0
+    } else if [
+        "sua",
+        "chinh",
+        "viet lai",
+        "nang cap",
+        "rut gon",
+        "doi giong",
+    ]
+    .iter()
+    .any(|verb| lower.starts_with(verb))
+    {
+        1
+    } else {
+        6
+    }
+}
+
 pub fn save_library(files: &[File]) -> Result<(), String> {
     save_library_at(files, &library_path())
 }
@@ -426,9 +537,15 @@ pub fn call(
         .write_all(&bytes)
         .and_then(|_| worker.input.flush())
         .map_err(|e| e.to_string())?;
+    // A cold LibreOffice start (fresh profile) can take ~1 min; the bridge waits up to 120 s.
+    let wait = if matches!(command, "open" | "create") {
+        150
+    } else {
+        35
+    };
     let line = match worker
         .output
-        .recv_timeout(std::time::Duration::from_secs(35))
+        .recv_timeout(std::time::Duration::from_secs(wait))
     {
         Ok(line) => line,
         Err(error) => {
@@ -541,8 +658,6 @@ pub fn text_changes(snapshot: &Value, reply: &Value) -> Result<Value, String> {
     }
     Ok(Value::Array(result))
 }
-// AI editing is not in the Office UI yet; kept for when it is wired back in.
-#[allow(dead_code)]
 pub struct EditRequest {
     pub paths: Vec<PathBuf>,
     pub operation: usize,
@@ -551,8 +666,6 @@ pub struct EditRequest {
     pub font: String,
     pub size: f32,
 }
-// AI editing is not in the Office UI yet; kept for when it is wired back in.
-#[allow(dead_code)]
 pub fn edit(
     settings: &Settings,
     ai_settings: &ai::AiSettings,
@@ -750,6 +863,13 @@ pub fn classify(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chat_messages_pick_the_right_edit_operation() {
+        assert_eq!(doc_operation("Sửa lỗi chính tả giúp anh"), 0);
+        assert_eq!(doc_operation("Viết lại đoạn mở bài cho mượt"), 1);
+        assert_eq!(doc_operation("Thêm phần kết luận khoảng 300 chữ"), 6);
+    }
+
     #[test]
     fn formats_and_defaults() {
         assert_eq!(Kind::from_path(Path::new("A.PPTX")), Some(Kind::PowerPoint));

@@ -115,9 +115,14 @@ impl PentaKuru {
                 && (self.notes_mgr.notes.iter().any(|note| note.ai_shared)
                     || !self.ai_attached_files.is_empty()
                     || crate::ai::note_command(&self.ai_prompt).is_some());
-            let height = (ai_height(expanded, lines) + if has_strip { 20.0 } else { 0.0 })
-                .max(if self.ai_menu_open { 240.0 } else { 0.0 })
-                .min((screen_rect.height() - 64.0).max(160.0));
+            #[cfg(feature = "office")]
+            let doc_strip = self.doc_strip_height();
+            #[cfg(not(feature = "office"))]
+            let doc_strip = 0.0;
+            let height =
+                (ai_height(expanded, lines) + if has_strip { 20.0 } else { 0.0 } + doc_strip)
+                    .max(if self.ai_menu_open { 240.0 } else { 0.0 })
+                    .min((screen_rect.height() - 64.0).max(160.0));
             let position = calc_pos(width, height);
             ai_bottom_edge = position[1] + height;
             let mut open = true;
@@ -2729,6 +2734,8 @@ impl PentaKuru {
 
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+        #[cfg(feature = "office")]
+        self.doc_strip_ui(ui);
 
         // Composer row: `[+] [ TextEdit ] [↑ / Stop]`
         ui.horizontal_top(|ui| {

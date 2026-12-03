@@ -52,6 +52,11 @@ impl PentaKuru {
                 Err(error) => self.office.status = error,
             }
         }
+        if self.office.job.is_none()
+            && let Some(file) = self.office.pending_open.take()
+        {
+            self.open_office_file(ctx, file);
+        }
         if self.prefs.utilities.enable_office
             && !self.smoke_test
             && !self.office.installation_attempted
@@ -147,20 +152,26 @@ impl PentaKuru {
         if !self.office.indexed && self.office.job.is_none() && !self.smoke_test {
             self.start_office_index(ctx);
         }
+        let height = if self.office.status.is_empty() {
+            64.0
+        } else {
+            88.0
+        };
         ctx.show_viewport_immediate(
             ViewportId::from_hash_of("office"),
             egui::ViewportBuilder::default()
                 .with_title("PentaKuru · Office")
                 .with_transparent(false)
                 .with_has_shadow(false)
-                .with_inner_size([400.0, 440.0])
-                .with_min_inner_size([340.0, 260.0])
-                .with_resizable(true)
+                .with_inner_size([400.0, height])
+                .with_min_inner_size([340.0, 64.0])
+                .with_resizable(false)
                 .with_always_on_top(),
             |ui, _| {
                 crate::system::apply_flat_window("PentaKuru · Office");
                 if ui.input(|i| i.viewport().close_requested()) {
                     self.office_open = false;
+                    self.office.search_open = false;
                     self.office.cancel.store(true, Ordering::Relaxed);
                 }
                 egui::CentralPanel::default()
@@ -170,35 +181,37 @@ impl PentaKuru {
                     });
             },
         );
+        if self.office.search_open {
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of("office_search"),
+                egui::ViewportBuilder::default()
+                    .with_title("PentaKuru · Tìm tài liệu")
+                    .with_transparent(false)
+                    .with_has_shadow(false)
+                    .with_inner_size([420.0, 440.0])
+                    .with_min_inner_size([320.0, 200.0])
+                    .with_resizable(true)
+                    .with_always_on_top(),
+                |ui, _| {
+                    crate::system::apply_flat_window("PentaKuru · Tìm tài liệu");
+                    if ui.input(|i| i.viewport().close_requested()) {
+                        self.office.search_open = false;
+                    }
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(10))
+                        .show(ui, |ui| {
+                            self.office_search_ui(ui);
+                        });
+                },
+            );
+        }
     }
-    /// Launcher only: create a Writer/Calc/Impress file, or find and open one quickly.
-    /// AI editing (`office::edit` / `office::classify`) gets wired back in later.
+    /// Launcher: the three LibreOffice apps plus a separate quick-search window.
     pub(super) fn office_ui(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
         let busy = self.office.job.is_some();
-        let mut open_file = None;
         let mut create_kind = None;
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Office").size(13.5).strong());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if office_icon(ui, theme::Glyph::Settings, "Cài đặt Office", true, false).clicked()
-                {
-                    self.settings_open = true;
-                }
-                if office_icon(ui, theme::Glyph::Refresh, "Quét lại tài liệu", !busy, false)
-                    .clicked()
-                {
-                    self.start_office_index(ui.ctx());
-                }
-                if busy {
-                    if office_icon(ui, theme::Glyph::Stop, "Dừng", true, false).clicked() {
-                        self.office.cancel.store(true, Ordering::Relaxed);
-                    }
-                    ui.spinner();
-                }
-            });
-        });
-        let width = (ui.available_width() - 12.0) / 3.0;
+        let width = (ui.available_width() - 44.0 - 18.0) / 3.0;
         ui.horizontal(|ui| {
             for (kind, glyph, name) in [
                 (office::Kind::Word, theme::Glyph::Word, "Writer"),
@@ -213,18 +226,65 @@ impl PentaKuru {
                     create_kind = Some(kind);
                 }
             }
+            if office_icon(
+                ui,
+                theme::Glyph::Search,
+                "Tìm nhanh tài liệu",
+                true,
+                self.office.search_open,
+            )
+            .clicked()
+            {
+                self.office.search_open = !self.office.search_open;
+                self.office.search_focus = self.office.search_open;
+            }
         });
-        let search = ui.add_sized(
-            [ui.available_width(), 30.0],
-            egui::TextEdit::singleline(&mut self.office.query)
-                .font(egui::FontId::proportional(13.0))
-                .hint_text("Tìm nhanh tài liệu… (Enter mở file đầu)")
-                .margin(egui::vec2(10.0, 6.0)),
-        );
-        let enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if !self.office.status.is_empty() {
-            theme::caption(ui, &self.office.status);
+        if !self.office.status.is_empty() || busy {
+            ui.horizontal(|ui| {
+                if busy {
+                    ui.spinner();
+                }
+                theme::caption(ui, &self.office.status);
+            });
         }
+        if let Some(kind) = create_kind {
+            match kind {
+                office::Kind::Word => self.prefs.office.writer = true,
+                office::Kind::Excel => self.prefs.office.calc = true,
+                office::Kind::PowerPoint => self.prefs.office.impress = true,
+            }
+            let settings = self.prefs.office.clone();
+            self.office.status = format!("Đang mở {} mới…", kind.label());
+            self.office.job = Some(system::Job::spawn(ui.ctx(), move || {
+                office::create(&settings, kind)
+            }));
+        }
+    }
+    /// Separate quick-search window: type, Enter opens the top match.
+    pub(super) fn office_search_ui(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        let busy = self.office.job.is_some();
+        let mut open_file = None;
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 38.0).max(120.0);
+            let search = ui.add_sized(
+                [width, 30.0],
+                egui::TextEdit::singleline(&mut self.office.query)
+                    .font(egui::FontId::proportional(13.0))
+                    .hint_text("Tìm tên file hoặc thư mục… (Enter mở file đầu)")
+                    .margin(egui::vec2(10.0, 6.0)),
+            );
+            if std::mem::take(&mut self.office.search_focus) {
+                search.request_focus();
+            }
+            if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.office.search_enter = true;
+            }
+            if office_icon(ui, theme::Glyph::Refresh, "Quét lại tài liệu", !busy, false).clicked()
+            {
+                self.start_office_index(ui.ctx());
+            }
+        });
         let query = system::fold(self.office.query.trim());
         let mut files: Vec<_> = self
             .office
@@ -240,7 +300,7 @@ impl PentaKuru {
             .cloned()
             .collect();
         files.sort_by_cached_key(|file| std::cmp::Reverse(file.last_opened));
-        if enter && !busy {
+        if std::mem::take(&mut self.office.search_enter) && !busy {
             open_file = files.first().cloned();
         }
         theme::caption(
@@ -273,19 +333,234 @@ impl PentaKuru {
         if let Some(file) = open_file {
             self.open_office_file(ui.ctx(), file);
         }
-        if let Some(kind) = create_kind {
-            match kind {
-                office::Kind::Word => self.prefs.office.writer = true,
-                office::Kind::Excel => self.prefs.office.calc = true,
-                office::Kind::PowerPoint => self.prefs.office.impress = true,
+    }
+    /// Extra height the AI dock needs for the @DOC chip / choice list.
+    pub(super) fn doc_strip_height(&self) -> f32 {
+        let bound = if self.office.doc_bound.is_some() {
+            26.0
+        } else {
+            0.0
+        };
+        let choices = self.office.doc_choices.len().min(6) as f32;
+        bound
+            + if choices > 0.0 {
+                22.0 + 26.0 * choices
+            } else {
+                0.0
             }
+    }
+
+    /// Chat strip: attached document chip, and the @DOC / candidate picker.
+    pub(super) fn doc_strip_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.ai_prompt.to_lowercase().trim_end().ends_with("@doc")
+            && self.office.doc_list_job.is_none()
+            && self.office.doc_choices.is_empty()
+        {
             let settings = self.prefs.office.clone();
-            self.office.status = format!("Đang tạo {} mới…", kind.label());
-            self.office.job = Some(system::Job::spawn(ui.ctx(), move || {
-                office::create(&settings, kind)
+            self.office.doc_choices_bind = true;
+            self.office.doc_list_job = Some(system::Job::spawn(&ctx, move || {
+                office::open_documents(&settings)
             }));
         }
+        if let Some(docs) = system::take(&mut self.office.doc_list_job) {
+            self.office.doc_choices = if docs.is_empty() {
+                // Nothing open yet: offer the most recent documents instead.
+                let mut recent = if self.office.files.is_empty() {
+                    office::load_library()
+                } else {
+                    self.office.files.clone()
+                };
+                recent.sort_by_key(|f| std::cmp::Reverse(f.last_opened));
+                recent.truncate(6);
+                recent
+            } else {
+                docs
+            };
+            if self.office.doc_choices.is_empty() {
+                self.ai_status =
+                    Some("Chưa có tài liệu nào. Mở Writer/Calc/Impress trong Office trước.".into());
+            }
+        }
+        if let Some(doc) = self.office.doc_bound.clone() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(format!("@DOC · {}", doc.name))
+                        .small()
+                        .color(egui::Color32::from_rgb(100, 220, 175)),
+                )
+                .on_hover_text(format!(
+                    "AI đang làm việc trực tiếp trên tài liệu này\n{}",
+                    doc.path.display()
+                ));
+                if ui
+                    .small_button("×")
+                    .on_hover_text("Ngắt AI khỏi tài liệu")
+                    .clicked()
+                {
+                    self.office.doc_bound = None;
+                    self.ai_status = Some(format!("AI đã ngắt khỏi {}.", doc.name));
+                }
+            });
+        }
+        if self.office.doc_choices.is_empty() {
+            return;
+        }
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            theme::caption(
+                ui,
+                if self.office.doc_choices_bind {
+                    "Chọn tài liệu để AI làm việc cùng"
+                } else {
+                    "Chọn file cần mở"
+                },
+            );
+            if ui
+                .small_button("×")
+                .on_hover_text("Đóng danh sách")
+                .clicked()
+            {
+                self.office.doc_choices.clear();
+                self.strip_doc_token();
+            }
+        });
+        for (index, file) in self.office.doc_choices.iter().take(6).enumerate() {
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new(format!("{}. {}", index + 1, file.name)).size(13.0),
+                    )
+                    .frame(false)
+                    .truncate(),
+                )
+                .on_hover_text(file.path.display().to_string())
+                .clicked()
+            {
+                picked = Some(index);
+            }
+        }
+        if let Some(index) = picked {
+            self.pick_doc_choice(&ctx, index);
+        }
     }
+
+    fn strip_doc_token(&mut self) {
+        let trimmed = self.ai_prompt.trim_end();
+        if trimmed.to_lowercase().ends_with("@doc") {
+            self.ai_prompt = trimmed[..trimmed.len() - 4].trim_end().to_owned();
+        }
+    }
+
+    /// Choice `index` from the chat list: attach it (@DOC) or just open it.
+    pub(super) fn pick_doc_choice(&mut self, ctx: &egui::Context, index: usize) {
+        if index >= self.office.doc_choices.len() {
+            return;
+        }
+        let file = self.office.doc_choices.remove(index);
+        self.office.doc_choices.clear();
+        if self.office.doc_choices_bind {
+            self.strip_doc_token();
+            self.ai_status = Some(format!(
+                "AI đã gắn với {} · nhắn yêu cầu để viết/chỉnh, bấm × để ngắt.",
+                file.name
+            ));
+            self.office.doc_bound = Some(file.clone());
+        }
+        self.open_office_file(ctx, file);
+    }
+
+    /// `open_document` chat action: one match opens, several become a choice list.
+    pub(super) fn open_document_by_query(&mut self, query: &str) -> String {
+        if self.office.files.is_empty() {
+            self.office.files = office::load_library();
+        }
+        let folded = system::fold(query.trim());
+        let mut hits: Vec<_> = self
+            .office
+            .files
+            .iter()
+            .filter(|f| {
+                !folded.is_empty()
+                    && system::matches_terms(&format!("{} {}", f.name, f.path.display()), &folded)
+            })
+            .cloned()
+            .collect();
+        hits.sort_by_key(|f| std::cmp::Reverse(f.last_opened));
+        match hits.len() {
+            0 => format!(
+                "Chưa tìm thấy tài liệu khớp «{query}». Anh nhớ tên file, thư mục hoặc loại file (Word, Excel, PowerPoint) không?"
+            ),
+            1 => {
+                let file = hits.remove(0);
+                let name = file.name.clone();
+                self.office.pending_open = Some(file);
+                format!("Đang mở «{name}» trong LibreOffice.")
+            }
+            count => {
+                hits.truncate(6);
+                self.office.doc_choices = hits;
+                self.office.doc_choices_bind = false;
+                format!(
+                    "Có {count} tài liệu khớp «{query}». Anh chọn file bên dưới (hoặc nhắn số thứ tự), hoặc nói thêm thư mục / loại file để em tìm chính xác hơn."
+                )
+            }
+        }
+    }
+
+    /// Message sent while a document is attached: AI writes into it directly.
+    /// Returns false when the message is not for the document.
+    pub(super) fn send_to_bound_doc(&mut self, ctx: &egui::Context, prompt: &str) -> bool {
+        let Some(doc) = self.office.doc_bound.clone() else {
+            return false;
+        };
+        if !self.ai_attached_files.is_empty() || prompt.is_empty() {
+            return false;
+        }
+        if !self.prefs.ai.ready() {
+            self.ai_status = Some("Chưa cấu hình AI. Mở Cài đặt (Alt + Q) → Kết nối AI.".into());
+            return true;
+        }
+        self.ai_history.push(crate::ai::Message {
+            role: crate::ai::Role::User,
+            text: format!("[@DOC {}] {prompt}", doc.name),
+            images: Vec::new(),
+        });
+        self.ai_prompt.clear();
+        let operation = office::doc_operation(prompt);
+        let request = office::EditRequest {
+            paths: vec![doc.path.clone()],
+            operation,
+            selection: false,
+            prompt: if operation == 6 {
+                format!(
+                    "{prompt}\n(Mặc định viết tiếp vào cuối tài liệu: mode=append; chỉ dùng mode=replace khi người dùng yêu cầu viết lại toàn bộ. Dùng heading cấp 1/2/3 khi nội dung có nhiều phần.)"
+                )
+            } else {
+                prompt.to_owned()
+            },
+            font: String::new(),
+            size: 0.0,
+        };
+        let settings = self.prefs.office.clone();
+        let ai = self.prefs.ai.clone();
+        let cancel = self.office.cancel.clone();
+        cancel.store(false, Ordering::Relaxed);
+        let name = doc.name.clone();
+        self.ai_status = Some(format!("AI đang làm việc trên {name}…"));
+        self.ai_job = Some(system::Job::spawn(ctx, move || {
+            match office::edit(&settings, &ai, &request, &cancel)? {
+                office::ResultItem::Updated(results) => Ok(results
+                    .into_iter()
+                    .map(|(_, _, status)| format!("{name}: {status}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")),
+                _ => Ok(format!("{name}: đã xong.")),
+            }
+        }));
+        true
+    }
+
     fn open_office_file(&mut self, ctx: &egui::Context, file: office::File) {
         if !file.kind.enabled(&self.prefs.office) {
             self.office.status =
