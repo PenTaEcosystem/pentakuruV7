@@ -68,6 +68,12 @@ impl PentaKuru {
                         .desired_width(f32::INFINITY));
                 }
 
+                if self.prefs.ai.uses_builtin() {
+                    theme::caption(
+                        ui,
+                        "Đang dùng AI mặc định của PentaKuru. Nhập API key riêng bên dưới để thay thế.",
+                    );
+                }
                 ui.label("API key");
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 54.0).max(80.0);

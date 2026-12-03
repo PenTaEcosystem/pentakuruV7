@@ -1868,6 +1868,10 @@ mod tests {
             None,
         );
         assert_eq!(board.cards.len(), 2);
+        // upsert stamps the real current week; pin it to the test's week (2968).
+        for card in &mut board.cards {
+            card.last_completed_week = 2968;
+        }
 
         // Before 19:15, card 0 with explicit due_at 19:30 & interval=0 stays quiet,
         // while card 1 with interval=30m is due once interval passes.

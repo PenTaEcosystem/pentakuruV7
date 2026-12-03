@@ -100,8 +100,53 @@ pub struct AiSettings {
     pub models: Vec<String>,
 }
 
+/// Built-in PentaKuru proxy (OpenAI-compatible), used until the user enters an API key.
+pub const BUILTIN_BASE: &str = "https://apigpt.pentasys.id.vn/v1";
+/// Injected at build time from the CI secret; never committed to the repository.
+const BUILTIN_KEY: Option<&str> = option_env!("PENTAKURU_DEFAULT_API_KEY");
+const BUILTIN_MODEL: Option<&str> = option_env!("PENTAKURU_DEFAULT_MODEL");
+
+fn builtin_key() -> Option<&'static str> {
+    BUILTIN_KEY.map(str::trim).filter(|k| !k.is_empty())
+}
+
 impl AiSettings {
+    /// True while the user has no key of their own (and no local/custom endpoint):
+    /// requests then go to the built-in PentaKuru proxy.
+    pub fn uses_builtin(&self) -> bool {
+        self.uses_builtin_with(builtin_key())
+    }
+
+    fn uses_builtin_with(&self, builtin: Option<&str>) -> bool {
+        builtin.is_some()
+            && self.api_key.trim().is_empty()
+            && self.provider != Provider::Ollama
+            && (self.provider != Provider::Custom || self.base_url.trim().is_empty())
+    }
+
+    /// API key actually sent: the user's own, else the built-in one.
+    pub fn key(&self) -> &str {
+        if self.uses_builtin() {
+            builtin_key().unwrap_or_default()
+        } else {
+            self.api_key.trim()
+        }
+    }
+
+    /// Model actually used: the chosen one, else the built-in default.
+    pub fn model(&self) -> &str {
+        let model = self.model.trim();
+        if model.is_empty() && self.uses_builtin() {
+            BUILTIN_MODEL.unwrap_or_default().trim()
+        } else {
+            model
+        }
+    }
+
     pub fn resolved(&self) -> Option<Provider> {
+        if self.uses_builtin() {
+            return Some(Provider::Custom);
+        }
         match self.provider {
             Provider::Auto => Provider::detect(&self.api_key),
             other => Some(other),
@@ -109,6 +154,9 @@ impl AiSettings {
     }
 
     pub fn base(&self) -> String {
+        if self.uses_builtin() {
+            return BUILTIN_BASE.to_owned();
+        }
         let base = if self.base_url.trim().is_empty() {
             self.resolved()
                 .unwrap_or(Provider::OpenAi)
@@ -122,18 +170,18 @@ impl AiSettings {
 
     pub fn can_list(&self) -> bool {
         self.resolved()
-            .is_some_and(|p| !p.needs_key() || !self.api_key.trim().is_empty())
+            .is_some_and(|p| !p.needs_key() || !self.key().is_empty())
     }
 
     pub fn ready(&self) -> bool {
-        self.can_list() && !self.model.trim().is_empty()
+        self.can_list() && !self.model().is_empty()
     }
 
     /// Short status for the UI: "Gemini · gemini-2.5-flash".
     #[allow(dead_code)]
     pub fn summary(&self) -> String {
         match self.resolved() {
-            Some(p) if self.ready() => format!("{} · {}", p.label(), self.model),
+            Some(p) if self.ready() => format!("{} · {}", p.label(), self.model()),
             Some(p) => format!("{} · chưa chọn mô hình", p.label()),
             None => "Chưa cấu hình API key".into(),
         }
@@ -213,7 +261,7 @@ pub fn list_models(settings: &AiSettings) -> Result<Vec<String>, String> {
     let provider = settings
         .resolved()
         .ok_or("Không nhận diện được nhà cung cấp từ API key. Hãy chọn thủ công.")?;
-    let key = settings.api_key.trim();
+    let key = settings.key();
     let base = settings.base();
     let agent = agent();
     let mut models: Vec<String> = match provider {
@@ -322,12 +370,12 @@ pub fn choose_model(current: &str, models: &[String], provider: Option<Provider>
 /// Send a conversation and return the assistant reply.
 pub fn chat(settings: &AiSettings, system: &str, messages: &[Message]) -> Result<String, String> {
     let provider = settings.resolved().ok_or("Chưa cấu hình API key")?;
-    if settings.model.trim().is_empty() {
+    if settings.model().is_empty() {
         return Err("Chưa chọn mô hình trong Cài đặt → AI".into());
     }
-    let key = settings.api_key.trim();
+    let key = settings.key();
     let base = settings.base();
-    let model = settings.model.trim();
+    let model = settings.model();
     let agent = agent();
     match provider {
         Provider::Gemini => {
@@ -1063,6 +1111,26 @@ mod tests {
             "https://generativelanguage.googleapis.com/v1beta"
         );
         assert!(settings.can_list() && !settings.ready());
+    }
+
+    #[test]
+    fn builtin_proxy_applies_only_until_user_sets_own_endpoint() {
+        let builtin = Some("pk-builtin");
+        let mut settings = AiSettings::default();
+        assert!(settings.uses_builtin_with(builtin));
+        assert!(
+            !settings.uses_builtin_with(None),
+            "no build secret, no fallback"
+        );
+        settings.api_key = "sk-user".into();
+        assert!(!settings.uses_builtin_with(builtin), "user key overrides");
+        settings.api_key.clear();
+        settings.provider = Provider::Ollama;
+        assert!(!settings.uses_builtin_with(builtin));
+        settings.provider = Provider::Custom;
+        assert!(settings.uses_builtin_with(builtin));
+        settings.base_url = "http://my-proxy/v1".into();
+        assert!(!settings.uses_builtin_with(builtin));
     }
 
     #[test]

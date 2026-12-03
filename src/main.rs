@@ -459,6 +459,9 @@ impl PentaKuru {
             status: transparency.err(),
             status_clear: None,
         };
+        if !smoke_test && app.prefs.ai.uses_builtin() && app.prefs.ai.model().is_empty() {
+            app.trigger_fetch_models(&cc.egui_ctx);
+        }
         // Exercise the real child viewport while capturing root animation.
         // Smoke mode isolates notes, settings and network access from user data.
         if app.motion_check {

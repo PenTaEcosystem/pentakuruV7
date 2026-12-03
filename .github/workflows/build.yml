@@ -17,6 +17,10 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-24.04, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    env:
+      # Built-in AI proxy credentials, compiled in via option_env! (never in the repo).
+      PENTAKURU_DEFAULT_API_KEY: ${{ secrets.PENTAKURU_DEFAULT_API_KEY }}
+      PENTAKURU_DEFAULT_MODEL: ${{ vars.PENTAKURU_DEFAULT_MODEL }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
