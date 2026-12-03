@@ -1690,31 +1690,10 @@ impl PentaKuru {
                             (Glyph::Bold, "**", "In đậm (**)"),
                             (Glyph::Italic, "*", "In nghiêng (*)"),
                         ] {
-                            if theme::mini_icon(ui, glyph, help, !self.workspace.preview, false)
-                                .clicked()
+                            if theme::mini_icon(ui, glyph, help, true, false).clicked()
                             {
                                 trigger_format = Some(marker);
                             }
-                        }
-
-                        if theme::mini_icon(
-                            ui,
-                            if self.workspace.preview {
-                                Glyph::Edit
-                            } else {
-                                Glyph::Eye
-                            },
-                            if self.workspace.preview {
-                                "Chuyển sang Sửa Markdown"
-                            } else {
-                                "Chuyển sang Xem định dạng"
-                            },
-                            true,
-                            self.workspace.preview,
-                        )
-                        .clicked()
-                        {
-                            self.workspace.preview = !self.workspace.preview;
                         }
 
                         let attach_btn = theme::mini_icon(
@@ -1892,32 +1871,36 @@ impl PentaKuru {
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.set_min_width(ui.available_width());
-                                if self.workspace.preview {
-                                    theme::render_markdown(
-                                        ui,
-                                        &self.notes_mgr.notes[index].content,
-                                    );
-                                } else {
-                                    changed = ui
-                                        .add_sized(
-                                            [
-                                                ui.available_width(),
-                                                (editor_height - 46.0).max(120.0),
-                                            ],
-                                            egui::TextEdit::multiline(
-                                                &mut self.notes_mgr.notes[index].content,
-                                            )
-                                            .id(editor_id)
-                                            .frame(egui::Frame::NONE)
-                                            .font(egui::FontId::proportional(13.5))
-                                            .desired_width(f32::INFINITY)
-                                            .desired_rows(10)
-                                            .hint_text(
-                                                "Viết ghi chú hoặc gõ @note để AI tạo nội dung & danh sách công việc…",
-                                            ),
+                                let mut layouter =
+                                    |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                                        ui.fonts_mut(|fonts| {
+                                            fonts.layout_job(theme::markdown_edit_job(
+                                                text.as_str(),
+                                                13.5,
+                                                wrap,
+                                            ))
+                                        })
+                                    };
+                                changed = ui
+                                    .add_sized(
+                                        [
+                                            ui.available_width(),
+                                            (editor_height - 46.0).max(120.0),
+                                        ],
+                                        egui::TextEdit::multiline(
+                                            &mut self.notes_mgr.notes[index].content,
                                         )
-                                        .changed();
-                                }
+                                        .id(editor_id)
+                                        .frame(egui::Frame::NONE)
+                                        .font(egui::FontId::proportional(13.5))
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(10)
+                                        .layouter(&mut layouter)
+                                        .hint_text(
+                                            "Viết ghi chú hoặc gõ @note để AI tạo nội dung & danh sách công việc…",
+                                        ),
+                                    )
+                                    .changed();
 
                                 // Hiển thị thông tin cập nhật & trạng thái gọn nhẹ ở cuối trang
                                 ui.add_space(6.0);
@@ -2490,7 +2473,6 @@ impl PentaKuru {
             self.ai_status = Some(match self.notes_mgr.append_ai_reply(&reply) {
                 Ok(message) => {
                     self.notes_open = true;
-                    self.workspace.preview = true;
                     message
                 }
                 Err(error) => error,
@@ -2663,7 +2645,6 @@ impl PentaKuru {
             self.ai_status = Some(match self.notes_mgr.append_ai_reply(&reply) {
                 Ok(message) => {
                     self.notes_open = true;
-                    self.workspace.preview = true;
                     message
                 }
                 Err(error) => error,

@@ -376,7 +376,7 @@ impl PentaKuru {
             started: Instant::now(),
 
             notes_open: false,
-            workspace: workspace::State::with_preview(),
+            workspace: workspace::State::default(),
             settings_open: false,
             search_open: false,
             ai_open: false,

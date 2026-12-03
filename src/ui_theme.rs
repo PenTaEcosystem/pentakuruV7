@@ -842,6 +842,104 @@ fn render_code_block(ui: &mut egui::Ui, lang: &str, content: &str) {
     ui.add_space(2.0);
 }
 
+/// Live formatting for the note editor: keeps every character (so the cursor maps
+/// 1:1) but shows headings large, **bold** bright, *italic* slanted, `code` boxed,
+/// and dims the Markdown markers themselves.
+pub fn markdown_edit_job(text: &str, size: f32, wrap_width: f32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = wrap_width;
+    let marker = |size: f32| TextFormat {
+        font_id: FontId::proportional(size),
+        color: Color32::from_white_alpha(70),
+        ..Default::default()
+    };
+    for line in text.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let hashes = body.chars().take_while(|c| *c == '#').count();
+        let level = if (1..=3).contains(&hashes) && body[hashes..].starts_with(' ') {
+            hashes
+        } else {
+            0
+        };
+        let line_size = match level {
+            1 => size * 1.55,
+            2 => size * 1.3,
+            3 => size * 1.12,
+            _ => size,
+        };
+        let mut rest = body;
+        if level > 0 {
+            job.append(&body[..level + 1], 0.0, marker(line_size));
+            rest = &body[level + 1..];
+        } else {
+            let indent = body.len() - body.trim_start().len();
+            let trimmed = &body[indent..];
+            let bullet = ["- [ ] ", "- [x] ", "- [~] ", "- ", "* ", "+ "]
+                .into_iter()
+                .find(|b| trimmed.starts_with(b));
+            if let Some(bullet) = bullet {
+                job.append(
+                    &body[..indent + bullet.len()],
+                    0.0,
+                    TextFormat {
+                        font_id: FontId::proportional(line_size),
+                        color: Color32::from_rgb(100, 220, 175),
+                        ..Default::default()
+                    },
+                );
+                rest = &body[indent + bullet.len()..];
+            }
+        }
+        let base = TextFormat {
+            font_id: FontId::proportional(line_size),
+            color: if level > 0 { Color32::WHITE } else { TEXT },
+            ..Default::default()
+        };
+        append_inline_live(&mut job, rest, &base, &marker(line_size));
+        if line.ends_with('\n') {
+            job.append("\n", 0.0, base);
+        }
+    }
+    job
+}
+
+fn append_inline_live(job: &mut LayoutJob, text: &str, base: &TextFormat, marker: &TextFormat) {
+    let mut rest = text;
+    while let Some(start) = rest.find(['*', '`']) {
+        let delim = if rest[start..].starts_with("**") {
+            "**"
+        } else {
+            &rest[start..start + 1]
+        };
+        let inner_from = start + delim.len();
+        let Some(end) = rest[inner_from..]
+            .find(delim)
+            .map(|i| i + inner_from)
+            .filter(|end| *end > inner_from)
+        else {
+            // Unclosed marker: keep it as plain text and look further on.
+            job.append(&rest[..inner_from], 0.0, base.clone());
+            rest = &rest[inner_from..];
+            continue;
+        };
+        job.append(&rest[..start], 0.0, base.clone());
+        job.append(delim, 0.0, marker.clone());
+        let mut style = base.clone();
+        match delim {
+            "**" => style.color = Color32::WHITE,
+            "*" => style.italics = true,
+            _ => {
+                style.font_id = FontId::monospace(base.font_id.size - 1.0);
+                style.background = Color32::from_gray(48);
+            }
+        }
+        job.append(&rest[inner_from..end], 0.0, style);
+        job.append(delim, 0.0, marker.clone());
+        rest = &rest[end + delim.len()..];
+    }
+    job.append(rest, 0.0, base.clone());
+}
+
 pub fn parse_inline_markdown(text: &str, base_size: f32, is_heading: bool) -> LayoutJob {
     let mut job = LayoutJob::default();
     let chars: Vec<char> = text.chars().collect();
@@ -1018,6 +1116,23 @@ mod tests {
                 light.update(1.0 / fps as f32, false);
             }
             assert!(!light.active());
+        }
+    }
+}
+
+#[cfg(test)]
+mod live_markdown_tests {
+    use super::markdown_edit_job;
+
+    #[test]
+    fn live_job_keeps_every_character_for_the_cursor() {
+        for text in [
+            "# Tiêu đề\nĐoạn **đậm** và *nghiêng* với `code`\n- [ ] việc\n",
+            "**chưa đóng và * lẻ",
+            "",
+            "## A\n\n* b **c**",
+        ] {
+            assert_eq!(markdown_edit_job(text, 13.5, 300.0).text, text);
         }
     }
 }

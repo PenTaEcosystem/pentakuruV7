@@ -225,7 +225,6 @@ pub struct Board {
 pub struct State {
     pub memory: crate::note_memory::State,
     pub library_open: bool,
-    pub preview: bool,
     pub board_open: bool,
     pub profile_open: bool,
     pub board: Board,
@@ -242,14 +241,6 @@ pub struct State {
     pub ai_note_bar_open: bool,
     pub pending_note_command: bool,
     pub pending_note_target_id: Option<String>,
-}
-impl State {
-    pub fn with_preview() -> Self {
-        Self {
-            preview: true,
-            ..Default::default()
-        }
-    }
 }
 
 enum Request {
@@ -922,7 +913,6 @@ impl PentaKuru {
         }
 
         self.notes_open = true;
-        self.workspace.preview = true;
         let summary_msg = if synced_tasks > 0 {
             format!(
                 "Đã tạo ghi chú «{}» và thêm {} công việc vào Kanban.",
