@@ -1453,7 +1453,17 @@ pub struct MiniMusicState {
     discover_requested: bool,
     was_ended: bool,
     failed_streak: usize,
+    /// Fade out the tail and start the next track immediately (synced from settings).
+    pub crossfade: bool,
+    fade_applied: f32,
+    fade_in_pending: bool,
+    fade_in_started: Option<Instant>,
+    start_factor: f32,
 }
+
+/// Seconds faded out at the end of a track / faded in at the start of the next.
+const FADE_OUT_SECS: f64 = 5.0;
+const FADE_IN_SECS: f32 = 2.0;
 
 impl Default for MiniMusicState {
     fn default() -> Self {
@@ -1478,6 +1488,11 @@ impl Default for MiniMusicState {
             discover_requested: false,
             was_ended: false,
             failed_streak: 0,
+            crossfade: true,
+            fade_applied: 1.0,
+            fade_in_pending: false,
+            fade_in_started: None,
+            start_factor: 1.0,
         }
     }
 }
@@ -1624,9 +1639,12 @@ impl MiniMusicState {
             let job = crate::system::Job::spawn(ctx, move || fetch_thumbnail_png(&thumb_url));
             self.thumb_jobs.insert(id, job);
         }
+        let start_volume = self.volume * self.start_factor;
+        self.fade_applied = self.start_factor;
+        self.start_factor = 1.0;
         if let Err(err) = self
             .engine
-            .play(&stream_url, self.volume, track.duration, ctx)
+            .play(&stream_url, start_volume, track.duration, ctx)
         {
             self.status = Some(err);
         } else {
@@ -1745,11 +1763,21 @@ impl MiniMusicState {
         if snap.state == PlaybackState::Playing {
             self.failed_streak = 0;
         }
-        if snap.ended && !self.was_ended {
+        let fading = self.apply_fade(&snap);
+        let tail_reached = self.crossfade
+            && snap.state == PlaybackState::Playing
+            && fade_window(snap.duration_secs)
+            && snap.duration_secs - snap.position_secs <= 0.35;
+        if (snap.ended || tail_reached) && !self.was_ended {
             self.was_ended = true;
             let failed = snap.error.is_some();
             if failed {
                 self.failed_streak += 1;
+            }
+            if self.crossfade && !failed {
+                // The new track starts silent and fades in once it is playing.
+                self.start_factor = 0.0;
+                self.fade_in_pending = true;
             }
             if failed && self.failed_streak >= self.tracks.len().max(1) {
                 // Every track failed in a row: stop instead of cycling forever.
@@ -1761,17 +1789,59 @@ impl MiniMusicState {
             } else if !self.tracks.is_empty() {
                 self.next(ctx);
             }
-        } else if !snap.ended {
+        } else if !snap.ended && !tail_reached {
             self.was_ended = false;
         }
         if matches!(snap.state, PlaybackState::Playing | PlaybackState::Opening) {
-            ctx.request_repaint_after(Duration::from_millis(if self.collapsed_disc {
+            ctx.request_repaint_after(Duration::from_millis(if self.collapsed_disc || fading {
                 90
             } else {
                 500
             }));
         }
     }
+
+    /// Volume factor for the crossfade (1.0 = full); returns true while a fade is running.
+    fn fade_factor(&mut self, snap: &PlaybackSnapshot) -> f32 {
+        if !self.crossfade {
+            self.fade_in_pending = false;
+            self.fade_in_started = None;
+            return 1.0;
+        }
+        if self.fade_in_pending && snap.state == PlaybackState::Playing {
+            self.fade_in_pending = false;
+            self.fade_in_started = Some(Instant::now());
+        }
+        if self.fade_in_pending {
+            return 0.0;
+        }
+        let fade_in = self.fade_in_started.map_or(1.0, |start| {
+            (start.elapsed().as_secs_f32() / FADE_IN_SECS).min(1.0)
+        });
+        if fade_in >= 1.0 {
+            self.fade_in_started = None;
+        }
+        let fade_out = if fade_window(snap.duration_secs) {
+            ((snap.duration_secs - snap.position_secs) / FADE_OUT_SECS).clamp(0.0, 1.0) as f32
+        } else {
+            1.0
+        };
+        fade_in * fade_out
+    }
+
+    fn apply_fade(&mut self, snap: &PlaybackSnapshot) -> bool {
+        let factor = self.fade_factor(snap);
+        if (factor - self.fade_applied).abs() > 0.02 || (factor >= 1.0 && self.fade_applied < 1.0) {
+            self.engine.set_volume(self.volume * factor);
+            self.fade_applied = factor;
+        }
+        factor < 1.0
+    }
+}
+
+/// Only fade tracks with a real length that is long enough to hold the fade.
+fn fade_window(duration: f64) -> bool {
+    duration > FADE_OUT_SECS * 3.0 && duration < 1e7
 }
 
 /// Downloads a streamed audio track into the user's Downloads folder.
@@ -2288,5 +2358,51 @@ mod tests {
         st.poll(&ctx);
         assert_eq!(st.current_index, 1, "stops after every track failed");
         assert!(st.status.is_some());
+    }
+
+    #[test]
+    fn crossfade_fades_tail_and_advances_before_the_end() {
+        let ctx = egui::Context::default();
+        let track = |id: &str| Track {
+            video_id: id.into(),
+            ..Default::default()
+        };
+        let mut st = MiniMusicState {
+            open: true,
+            tracks: vec![track("t1"), track("t2"), track("t3")],
+            ..Default::default()
+        };
+        let at = |st: &mut MiniMusicState, pos: f64| {
+            let mut snap = st.engine.snapshot.lock().unwrap();
+            snap.state = PlaybackState::Playing;
+            snap.duration_secs = 200.0;
+            snap.position_secs = pos;
+        };
+        at(&mut st, 100.0);
+        st.poll(&ctx);
+        assert_eq!(st.fade_applied, 1.0);
+        at(&mut st, 197.5);
+        st.poll(&ctx);
+        assert!(
+            (st.fade_applied - 0.5).abs() < 0.05,
+            "half-way through the fade"
+        );
+        assert_eq!(st.current_index, 0);
+        at(&mut st, 199.8);
+        st.poll(&ctx);
+        assert_eq!(
+            st.current_index, 1,
+            "next track starts before the stream ends"
+        );
+        assert!(st.fade_in_pending, "next track fades in once playing");
+
+        st.crossfade = false;
+        st.was_ended = false;
+        at(&mut st, 199.8);
+        st.poll(&ctx);
+        assert_eq!(
+            st.current_index, 1,
+            "without crossfade it waits for the real end"
+        );
     }
 }

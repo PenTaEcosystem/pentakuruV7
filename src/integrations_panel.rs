@@ -43,6 +43,20 @@ impl PentaKuru {
                     }
                 });
 
+                ui.horizontal(|ui| {
+                    save |= ui
+                        .checkbox(
+                            &mut self.prefs.integrations.crossfade,
+                            "Chuyển bài mượt (fade)",
+                        )
+                        .on_hover_text("Nhỏ dần 5 giây cuối bài rồi mở bài mới ngay")
+                        .changed();
+                    save |= ui
+                        .checkbox(&mut self.prefs.integrations.hide_disc, "Ẩn đĩa khi thu gọn")
+                        .on_hover_text("Nhạc vẫn phát; bấm icon Music để hiện lại trình phát")
+                        .changed();
+                });
+
                 ui.separator();
                 ui.horizontal(|ui| {
                     theme::caption(ui, "Khóa MCP cá nhân (Music & Clip)");

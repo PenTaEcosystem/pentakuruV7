@@ -208,6 +208,10 @@ impl PentaKuru {
             }
         }
 
+        if self.mini_music.collapsed_disc && self.prefs.integrations.hide_disc && !self.smoke_test {
+            // Music keeps playing; the Music icon brings the card back.
+            return;
+        }
         let default_base = [
             (screen_rect.max.x - card_w - 20.0).max(screen_rect.min.x + 12.0),
             (screen_rect.max.y - 122.0 - 56.0).max(screen_rect.min.y + 12.0),
@@ -775,6 +779,13 @@ impl PentaKuru {
                     .response;
                 header.context_menu(|ui| {
                     compact_menu(ui);
+                    // Prefs auto-save every few seconds.
+                    ui.checkbox(
+                        &mut self.prefs.integrations.crossfade,
+                        "Chuyển bài mượt (fade)",
+                    );
+                    ui.checkbox(&mut self.prefs.integrations.hide_disc, "Ẩn đĩa khi thu gọn");
+                    ui.separator();
                     if ui.button("Thu gọn thành đĩa tròn").clicked() {
                         self.mini_music.queue_open = false;
                         self.mini_music.collapsed_disc = true;

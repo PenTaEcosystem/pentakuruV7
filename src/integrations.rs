@@ -7,7 +7,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 pub const DEFAULT_MUSIC_MCP_URL: &str = "https://music.pentasys.id.vn/api/mcp/call";
 pub const DEFAULT_CLIP_MCP_URL: &str = "https://clip.pentasys.id.vn/mcp";
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub music: bool,
@@ -16,6 +16,25 @@ pub struct Settings {
     pub music_mcp_key: String,
     pub clip_mcp_url: String,
     pub clip_mcp_key: String,
+    /// Mini Music: hide the floating disc while collapsed (music keeps playing).
+    pub hide_disc: bool,
+    /// Mini Music: fade out the last seconds and start the next track straight away.
+    pub crossfade: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            music: false,
+            clip: false,
+            music_mcp_url: String::new(),
+            music_mcp_key: String::new(),
+            clip_mcp_url: String::new(),
+            clip_mcp_key: String::new(),
+            hide_disc: false,
+            crossfade: true,
+        }
+    }
 }
 
 impl Settings {

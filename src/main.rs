@@ -1881,6 +1881,11 @@ Một giao diện đơn giản để tập trung vào điều anh đang làm."
     }
 
     fn toggle_ai_music_picker(&mut self, ctx: &egui::Context) {
+        if self.mini_music.open && self.mini_music.collapsed_disc {
+            self.mini_music.collapsed_disc = false;
+            self.mini_music.touch();
+            return;
+        }
         if !self.mini_music.open {
             self.mini_music.open = true;
             self.mini_music.queue_open = true;
@@ -1981,6 +1986,7 @@ Một giao diện đơn giản để tập trung vào điều anh đang làm."
     }
 
     fn poll_mcp_media(&mut self, ctx: &egui::Context) {
+        self.mini_music.crossfade = self.prefs.integrations.crossfade;
         self.mini_music.poll(ctx);
 
         if let Some(res) = system::take(&mut self.music_download_job) {
